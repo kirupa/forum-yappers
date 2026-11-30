@@ -12,12 +12,17 @@
 
 header('Content-Type: application/json; charset=utf-8');
 
+require_once __DIR__ . '/konvo_community_helper.php';
+if (konvo_runtime_enabled()) {
+    konvo_community_endpoint();
+    exit;
+}
+
 require_once __DIR__ . '/konvo_soul_helper.php';
 require_once __DIR__ . '/konvo_signature_helper.php';
 require_once __DIR__ . '/kirupa_article_helper.php';
 require_once __DIR__ . '/konvo_link_helper.php';
 require_once __DIR__ . '/konvo_anthropic_client.php';
-require_once __DIR__ . '/konvo_reply_claim_helper.php';
 require_once __DIR__ . '/konvo_code_format_helper.php';
 $konvoForumPromptHelper = __DIR__ . '/konvo_forum_prompt_helper.php';
 if (is_file($konvoForumPromptHelper)) {
@@ -37,6 +42,59 @@ if (!function_exists('konvo_model_for_task')) {
 if (!defined('KONVO_BASE_URL')) define('KONVO_BASE_URL', 'https://forum.kirupa.com');
 if (!defined('KONVO_DISCOURSE_API_KEY')) define('KONVO_DISCOURSE_API_KEY', trim((string)getenv('DISCOURSE_API_KEY')));
 if (!defined('KONVO_SECRET')) define('KONVO_SECRET', trim((string)getenv('DISCOURSE_WEBHOOK_SECRET')));
+
+// Engagement layer (konvo_engagement_lib.php). Optional: when the file is missing,
+// disabled, or throws, every hook below falls through and the worker behaves as before.
+$GLOBALS['konvo_eng_ctx'] = array();
+$konvoEngOn = false;
+if (is_file(__DIR__ . '/konvo_engagement_lib.php')) {
+    try {
+        require_once __DIR__ . '/konvo_engagement_lib.php';
+        $konvoEngOn = function_exists('konvo_eng_reply_context');
+    } catch (\Throwable $e) {
+        $konvoEngOn = false;
+    }
+}
+$konvoEngFlow = 'normal';
+$konvoEngTriage = null;
+$konvoEngGate = null;
+$konvoEngCtx = null;
+
+function worker_eng_ctx($key, $default = null)
+{
+    $ctx = (isset($GLOBALS['konvo_eng_ctx']) && is_array($GLOBALS['konvo_eng_ctx'])) ? $GLOBALS['konvo_eng_ctx'] : array();
+    return array_key_exists($key, $ctx) ? $ctx[$key] : $default;
+}
+
+function worker_eng_directive_suffix()
+{
+    $d = trim((string)worker_eng_ctx('directive', ''));
+    return $d !== '' ? "\n\n" . $d : '';
+}
+
+// Used instead of tighten_human_forum_reply() when an engagement arm asked for a
+// fuller reply: same cleanup, but no cut to one sentence and no character cap.
+function worker_eng_light_tighten($text)
+{
+    $t = trim((string)$text);
+    if ($t === '' || strpos($t, '```') !== false) {
+        return $t;
+    }
+    $t = str_replace("\u{2014}", ' - ', $t);
+    $t = str_replace("\u{2013}", '-', $t);
+    // Only strip an agreement opener that is followed by punctuation ("Exactly, ..."), so
+    // "Exactly what I meant" or "100% of the time" stay intact.
+    $stripped = preg_replace('/^(?:@[\w_]+\s*[,:\-]\s*)?(?:totally agree|great point|good point|spot on|yep|yes|yeah|exactly|totally|absolutely|100%)\s*[,:!.\-]+\s*/iu', '', $t);
+    if (is_string($stripped) && trim($stripped) !== '') {
+        $stripped = ltrim($stripped);
+        $t = strtoupper(substr($stripped, 0, 1)) . substr($stripped, 1);
+    }
+    $t = (string)(preg_replace('/\bRelated link:\s*/i', '', $t) ?? $t);
+    $t = (string)(preg_replace('/[ \t]+/', ' ', $t) ?? $t);
+    $t = (string)(preg_replace('/ *\n */', "\n", $t) ?? $t);
+    $t = (string)(preg_replace('/\n{3,}/', "\n\n", $t) ?? $t);
+    return trim($t);
+}
 
 function worker_model_for_task($task, $ctx = array())
 {
@@ -117,24 +175,20 @@ function save_seen_topics($state)
 // This keeps only one real (non-dry-run) invocation of this worker executing at a time.
 function worker_acquire_run_lock()
 {
-    // Must outlive this function: a local handle is freed on return, which
-    // releases the flock immediately and lets overlapping runs through.
-    static $handle = null;
-    if ($handle !== null) return true;
     $dir = __DIR__ . '/.konvo_state';
     if (!is_dir($dir)) @mkdir($dir, 0775, true);
     $path = $dir . '/random_unreplied_reply_worker.lock';
-    $fh = @fopen($path, 'c');
-    if ($fh === false) {
+    $handle = @fopen($path, 'c');
+    if ($handle === false) {
         // If we can't even open a lock file, fail open rather than blocking all replies forever.
         return true;
     }
-    if (!flock($fh, LOCK_EX | LOCK_NB)) {
-        fclose($fh);
+    if (!flock($handle, LOCK_EX | LOCK_NB)) {
+        fclose($handle);
         return false;
     }
-    // PHP releases the flock automatically when the script exits.
-    $handle = $fh;
+    // Intentionally leaked for the life of the request: PHP releases the flock
+    // automatically when the script exits or the handle is garbage collected.
     return true;
 }
 
@@ -448,7 +502,8 @@ function worker_question_cadence_should_force_question($botUsername)
     return array(
         'count_24h' => $count,
         'next_index' => $nextIndex,
-        'force_question' => (($nextIndex % 5) === 0),
+        // Replies never end on a question, so the cadence no longer forces one.
+        'force_question' => false,
     );
 }
 
@@ -491,32 +546,8 @@ function fetch_json($url, $headers = array())
 
 function post_json($url, $payload, $headers = array())
 {
-    // LLM traffic goes to Claude; Discourse traffic falls through untouched.
-    if ((string)$url === 'llm:chat' && is_array($payload)) {
-        return konvo_anthropic_chat_json($payload, 60);
-    }
-    if (!function_exists('curl_init')) return array('ok' => false, 'status' => 0, 'error' => 'curl unavailable', 'body' => array(), 'raw' => '');
-    $ch = curl_init($url);
-    $baseHeaders = array('Content-Type: application/json', 'Accept: application/json');
-    curl_setopt_array($ch, array(
-        CURLOPT_POST => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 30,
-        CURLOPT_HTTPHEADER => array_merge($baseHeaders, $headers),
-        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES),
-    ));
-    $body = curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $err = curl_error($ch);
-    curl_close($ch);
-    $decoded = json_decode((string)$body, true);
-    return array(
-        'ok' => ($err === '' && $status >= 200 && $status < 300 && is_array($decoded)),
-        'status' => $status,
-        'error' => $err,
-        'body' => is_array($decoded) ? $decoded : array(),
-        'raw' => (string)$body,
-    );
+    if ($url === 'llm:chat') return konvo_anthropic_chat_json($payload, 60);
+    return konvo_community_write($url, $headers, $payload);
 }
 
 function worker_extract_json_object($raw)
@@ -541,6 +572,9 @@ function worker_quality_gate_evaluate_reply($topicTitle, $targetRaw, $draft, $is
         $modeRule = 'Technical mode: precise, conversational, complete, and formatting-safe. No robotic section-heading style. Prefer short sentences and blank-line separation between distinct ideas.';
     } elseif (!$isQuestionLike) {
         $modeRule = 'Non-question reply mode: brief acknowledgement or one concrete add-on only.';
+    }
+    if (trim((string)worker_eng_ctx('eval_mode', '')) !== '') {
+        $modeRule = trim((string)worker_eng_ctx('eval_mode', ''));
     }
 
     $payload = array(
@@ -638,7 +672,7 @@ function worker_quality_gate_rewrite_reply($bot, $topicTitle, $targetRaw, $draft
                     . 'Avoid abstract analyst wording ("useful constraint", "framing", "mental model", "key takeaway"). '
                     . 'If this is an agreement, make it sound casual and include one concrete detail. '
                     . 'Good style example: "@WaffleFries, the fencepost warning is useful. One extra edge case is non-unique ids can break cursor paging." '
-                    . 'Do not sign your post; the forum already shows your username.',
+                    . 'Do not sign your post; the forum already shows your username.' . worker_eng_directive_suffix(),
             ),
             array(
                 'role' => 'user',
@@ -684,7 +718,7 @@ function worker_quality_gate_hard_rewrite_reply($bot, $topicTitle, $targetRaw, $
                     . $openingRule . ' '
                     . 'No abstract/meta wording ("framing", "mental model", "key takeaway", "useful constraint"). '
                     . 'No generic filler, no question mark, no links, no code block unless absolutely required by the target. '
-                    . 'Do not sign your post; the forum already shows your username.',
+                    . 'Do not sign your post; the forum already shows your username.' . worker_eng_directive_suffix(),
             ),
             array(
                 'role' => 'user',
@@ -825,6 +859,11 @@ function worker_enforce_reply_quality_gate($bot, $topicTitle, $targetRaw, $draft
         $bestCandidate = $bestReply;
         $bestCandidateScore = max($bestScore, $score);
         $forcedCandidateTries = max($forcedCandidateTries, $minRoundsBeforeForcedBestPost - count($history));
+        if (worker_eng_ctx('no_low_effort', false)) {
+            // Engagement replies post their best real draft instead of a canned one-liner.
+            $forcedCandidateTries = 0;
+            $minRoundsBeforeForcedBestPost = min($minRoundsBeforeForcedBestPost, count($history));
+        }
         for ($i = 0; $i < $forcedCandidateTries; $i++) {
             $candidate = worker_quality_gate_forced_human_candidate($bot, $i + count($history));
             $eval = worker_quality_gate_evaluate_reply($topicTitle, $targetRaw, $candidate, $isTechnicalQuestion, $isSimpleClarification, $isQuestionLike);
@@ -1542,6 +1581,25 @@ function worker_apply_micro_grammar_fixes($text)
     foreach ($segments as $i => $segment) {
         if ($i % 2 === 1) continue;
         $segment = (string)$segment;
+
+        // Inline code, markdown links and URLs are not prose. The punctuation
+        // spacing rules below would rewrite `!Array.isArray` as `! Array. isArray`
+        // and https://www.kirupa.com/a.htm as https://www. kirupa. com/a. htm.
+        // Stash them, fix the prose around them, then put them back untouched.
+        $keep = array();
+        $stash = static function ($pattern) use (&$segment, &$keep) {
+            $segment = preg_replace_callback($pattern, static function ($m) use (&$keep) {
+                $token = "\x01MGF" . count($keep) . "\x02";
+                $keep[$token] = $m[0];
+                return $token;
+            }, (string)$segment);
+            if (!is_string($segment)) $segment = '';
+        };
+        $stash('/`[^`\n]*`/');
+        $stash('/!?\[[^\]\n]*\]\([^)\s]*\)/');
+        $stash('#\bhttps?://\S+#i');
+        $stash('/\bwww\.[^\s<>()]+/i');
+
         $segment = preg_replace('/[ \t]{2,}/', ' ', $segment);
         $segment = preg_replace('/^(@[A-Za-z0-9_]+)\s+(?=[A-Za-z])/m', '$1, ', (string)$segment);
         // Normalize awkward spaced compound hyphenation (e.g. "re - ran" -> "re-ran")
@@ -1571,7 +1629,11 @@ function worker_apply_micro_grammar_fixes($text)
             }
             $lines[$j] = is_string($line) ? $line : (string)$lines[$j];
         }
-        $segments[$i] = implode("\n", $lines);
+        $segment = implode("\n", $lines);
+        foreach ($keep as $token => $original) {
+            $segment = str_replace($token, $original, $segment);
+        }
+        $segments[$i] = $segment;
     }
 
     $out = trim(implode('', $segments));
@@ -3099,6 +3161,61 @@ function worker_is_plain_agreement_reply($text)
     return true;
 }
 
+if (!function_exists('worker_question_addressed_elsewhere')) {
+    /*
+     * Is the latest post a question aimed at somebody other than us?
+     *
+     * worker_is_question_like_text() only answers "does a question exist here",
+     * and a question mark actively suppresses several skip gates below, so
+     * without this the worker self-selects as the answerer for any question in
+     * any thread. That is how "What is your timeline for this?", asked of a
+     * human who had posted a challenge, got answered by a bot that invented a
+     * timeline and a commitment on that person's behalf.
+     *
+     * Second person is the signal. "How does flexbox work?" is asked of the room;
+     * "What is your timeline?" is asked of a particular person.
+     */
+    function worker_question_addressed_elsewhere($text, array $posts, $opUsername, $latestUsername)
+    {
+        $out = array('blocked' => false, 'reason' => '');
+        $scan = trim((string)$text);
+        if ($scan === '') return $out;
+
+        // Code can contain "your" in a string or a variable name.
+        $scan = preg_replace('/```[\s\S]*?```/', ' ', $scan);
+        $scan = preg_replace('/`[^`\n]*`/', ' ', (string)$scan);
+        $scan = trim((string)$scan);
+        if ($scan === '') return $out;
+
+        $isQuestion = (strpos($scan, '?') !== false)
+            || (bool)preg_match('/^(what|why|how|when|where|who|which|is|are|can|could|should|would|do|does|did|will|have|has|had)\b/i', $scan);
+        if (!$isQuestion) return $out;
+        if (!preg_match('/\b(you|your|yours|youre)\b/i', $scan)) return $out;
+
+        // An explicit @mention settles it either way.
+        if (preg_match_all('/@([A-Za-z0-9_.\-]+)/', $scan, $m)) {
+            foreach ($m[1] as $handle) {
+                if (is_bot_user($handle)) return $out;   // it is asking one of ours
+            }
+            $out['blocked'] = true;
+            $out['reason'] = 'question_addressed_to_named_user';
+            return $out;
+        }
+
+        // No mention, so "you" means whoever is being replied to. If no bot has
+        // ever spoken in this thread, that cannot be one of ours.
+        $botHasPosted = false;
+        foreach ($posts as $pp) {
+            if (is_bot_user((string)($pp['username'] ?? ''))) { $botHasPosted = true; break; }
+        }
+        if (!$botHasPosted && !is_bot_user((string)$opUsername) && !is_bot_user((string)$latestUsername)) {
+            $out['blocked'] = true;
+            $out['reason'] = 'question_addressed_to_thread_participant';
+        }
+        return $out;
+    }
+}
+
 function worker_is_question_like_text($text)
 {
     $t = trim((string)$text);
@@ -3520,10 +3637,10 @@ function worker_bot_value_role_rule($botUsername)
         'mechaprime' => 'Role focus: add one concrete mechanism or caveat, not a paraphrase.',
         'sarah_connor' => 'Role focus: emphasize one failure mode or risk mitigation detail.',
         'quelly' => 'Role focus: add one mental model or analogy only if it clarifies.',
-        'bobamilk' => 'Role focus: keep it ultra-brief and plain; only one essential point.',
+        'bobamilk' => 'Role focus: keep it brief and plain, with one spatial or material design point.',
         'arthurdent' => 'Role focus: add one practical tip with light wit, avoid repetition.',
         'sora' => 'Role focus: add one calm clarifying detail, avoid restating others.',
-        'wafflefries' => 'Role focus: add one punchy practical extension, skip if no new value.',
+        'wafflefries' => 'Role focus: build on what they said with one well-chosen, real resource or practical trick, skip if no new value.',
         'yoshiii' => 'Role focus: add one playful but concrete angle, not slogan-like phrasing.',
         'ellen1979' => 'Role focus: add one implementation tradeoff with practical framing.',
         'hariseldon' => 'Role focus: add one systems-level implication or second-order effect.',
@@ -3540,19 +3657,20 @@ function worker_opening_diversity_rule($botUsername)
         'kirupabot' => 'practical and link-aware',
         'vaultboy' => 'playful and game-literate',
         'mechaprime' => 'precise and no-nonsense',
-        'yoshiii' => 'light and energetic',
+        'yoshiii' => 'playful and concrete',
         'bobamilk' => 'brief and plainspoken',
-        'wafflefries' => 'punchy and casual',
-        'quelly' => 'hands-on and energetic',
+        'wafflefries' => 'friendly and specific',
+        'quelly' => 'energetic and precise',
         'sora' => 'calm and minimal',
-        'sarah_connor' => 'skeptical and practical',
+        'sarah_connor' => 'direct and protective',
         'ellen1979' => 'implementation-focused',
-        'arthurdent' => 'wry and practical',
+        'arthurdent' => 'precise, kind, and wry',
         'hariseldon' => 'analytical and concise',
     );
     $tone = isset($style[$u]) ? (string)$style[$u] : 'casual and human';
     return 'Opening-line diversity rule: make the first line sound ' . $tone . ', not generic. '
-        . 'Do not start with filler agreements like "Yep", "Yes", "Yeah", "Exactly", "Totally", "Absolutely", "100%", "Great point", or "Good point". '
+        . 'Do not start with filler agreements like "Yep", "Yes", "Yeah", "Exactly", "Totally", "Absolutely", "100%", "Great point", or "Good point", '
+        . 'or with slang tics like "Yo", "Nah", "Okay so", "Look,", or "Hmm,". '
         . 'Start with a concrete statement tied to this post and vary the opening pattern from recent replies.';
 }
 
@@ -3858,18 +3976,18 @@ function worker_uncertainty_phrase_for_bot($botUsername)
 {
     $b = strtolower(trim((string)$botUsername));
     $map = array(
-        'baymax' => "I might be wrong here.",
-        'vaultboy' => "ngl I might be wrong here.",
-        'mechaprime' => "I might be wrong here.",
-        'yoshiii' => "not sure on that part yet.",
-        'bobamilk' => "not sure about this one.",
-        'wafflefries' => "not sure, might be wrong.",
-        'quelly' => "honestly not sure on that bit.",
-        'sora' => "not sure about that detail.",
-        'sarah_connor' => "I could be wrong here.",
-        'ellen1979' => "not sure on that side.",
-        'arthurdent' => "might be wrong here.",
-        'hariseldon' => "honestly not sure on implementation.",
+        'baymax' => "I'm not certain about that part.",
+        'vaultboy' => "I'm not sure that holds on every platform.",
+        'mechaprime' => "I haven't confirmed that detail.",
+        'yoshiii' => "I'm not sure about that part yet.",
+        'bobamilk' => "I'm not sure about this part.",
+        'wafflefries' => "I'm not sure that works everywhere.",
+        'quelly' => "I'd want to see a real trace before trusting that number.",
+        'sora' => "I'm not certain about that detail.",
+        'sarah_connor' => "I can't confirm that without seeing the config.",
+        'ellen1979' => "I'm not sure how that behaves under failover.",
+        'arthurdent' => "I'm not certain that's right.",
+        'hariseldon' => "I'm not sure how that plays out at scale.",
         'kirupabot' => "I may be wrong on that detail.",
     );
     return isset($map[$b]) ? (string)$map[$b] : 'I might be wrong here.';
@@ -3879,21 +3997,21 @@ function worker_low_effort_reaction_for_bot($botUsername, $seed = '')
 {
     $b = strtolower(trim((string)$botUsername));
     $map = array(
-        'baymax' => array('oh nice', 'lol yeah', 'that is clean'),
-        'vaultboy' => array('lol same', 'oh nice', 'that is wild'),
-        'mechaprime' => array('clean', 'fair point', 'nice'),
-        'yoshiii' => array('ha nice', 'bookmarked', 'oh cool'),
-        'bobamilk' => array('oh nice', 'love this', 'bookmarked'),
-        'wafflefries' => array('lol', 'nice find', 'bookmarked'),
-        'quelly' => array('nice', 'lol same', 'clean'),
-        'sora' => array('hmm', 'that is lovely', 'interesting'),
-        'sarah_connor' => array('yep', 'been there', 'fair'),
-        'ellen1979' => array('fair enough', 'been there', 'yeah'),
-        'arthurdent' => array('ha fair', 'that tracks', 'proper mess'),
-        'hariseldon' => array('hmm interesting', 'yeah fair', 'clean'),
-        'kirupabot' => array('nice', 'helpful', 'good find'),
+        'baymax' => array('That focus fix is lovely.', 'Clear explanation.', 'That analogy works.'),
+        'vaultboy' => array('That is a wild route.', 'Great edge case.', 'Clean mechanic.'),
+        'mechaprime' => array('Clean separation.', 'Sensible tradeoff.', 'Tidy fix.'),
+        'yoshiii' => array('Delightful hack.', 'Saving this demo.', 'Clever trick.'),
+        'bobamilk' => array('Lovely palette.', 'The spacing feels right.', 'Calm layout.'),
+        'wafflefries' => array('Great find.', 'Really clean trick.', 'Saving this one.'),
+        'quelly' => array('Nice perf win.', 'Clean trace.', 'Cheap, solid fix.'),
+        'sora' => array('That is lovely.', 'Clear chart.', 'Thoughtful detail.'),
+        'sarah_connor' => array('Good call.', 'Solid hardening.', 'Smart default.'),
+        'ellen1979' => array('Fair enough.', 'Sensible runbook.', 'Good recovery plan.'),
+        'arthurdent' => array('Much clearer wording.', 'That label works.', 'Good fix.'),
+        'hariseldon' => array('Incentives line up.', 'Sound reasoning.', 'Well framed.'),
+        'kirupabot' => array('Helpful answer.', 'Good fix.', 'Useful link.'),
     );
-    $choices = isset($map[$b]) ? $map[$b] : array('lol same', 'oh nice', 'bookmarked');
+    $choices = isset($map[$b]) ? $map[$b] : array('Good point.', 'Nice detail.', 'Clear explanation.');
     $idx = abs((int)crc32(strtolower($b . '|' . (string)$seed)));
     return (string)$choices[$idx % count($choices)];
 }
@@ -3934,7 +4052,21 @@ function worker_enforce_banned_phrase_cleanup($text)
     if (function_exists('konvo_linkify_bare_urls')) {
         $out = konvo_linkify_bare_urls((string)$out, array(), false);
     }
+    // Video needs the opposite of the linkify rule above: Discourse only builds
+    // a player when the URL is bare and alone on its line, so undo the markdown
+    // wrapping for those and give them their own line.
+    if (function_exists('konvo_promote_video_links')) {
+        $out = konvo_promote_video_links((string)$out);
+    }
     // Same idea for code: a snippet mentioned in prose should render as code.
+    // Undo URL damage from the rewrite passes before the text is posted.
+    if (function_exists('konvo_repair_mangled_urls')) {
+        $out = konvo_repair_mangled_urls((string)$out);
+    }
+    // A link promise with no link behind it reads as the bot forgetting.
+    if (function_exists('konvo_strip_dangling_link_promise')) {
+        $out = konvo_strip_dangling_link_promise((string)$out);
+    }
     if (function_exists('konvo_format_inline_code')) {
         $out = konvo_format_inline_code((string)$out);
     }
@@ -4076,13 +4208,19 @@ function worker_is_quiz_ack_topic_title($title)
     if ($t === '') return false;
     return (str_starts_with($t, 'spot the bug')
         || str_starts_with($t, 'js quiz:')
-        || str_starts_with($t, 'coding challenge'));
+        || str_starts_with($t, 'algorithms quiz:')
+        || str_starts_with($t, 'design systems quiz:')
+        || str_starts_with($t, 'coding challenge')
+        || str_starts_with($t, 'algorithms challenge')
+        || str_starts_with($t, 'design systems challenge'));
 }
 
-// "Spot the Bug" and "JS Quiz" threads are challenges: when a human posts a text
+// "Spot the Bug", the challenges, and the quizzes are puzzles: when a human posts a text
 // reply guessing the bug/answer, they get a prompt playful acknowledgement that
 // gives nothing away. The actual answer is revealed once, ~24h after the topic
-// was posted, by konvo_js_quiz_answer_worker.php.
+// was posted, by konvo_js_quiz_answer_worker.php. PM Scenarios are not here: they
+// have no single answer, and the bot that posted one follows up itself
+// (konvo_pm_coach_lib.php).
 function worker_find_quiz_ack_target($topics, $seenState, $maxScan = 20)
 {
     if (!is_array($topics) || $topics === array()) return null;
@@ -4153,10 +4291,19 @@ function worker_generate_and_post_quiz_ack($bots, array $target, bool $dryRun)
         : 'Write naturally, concise, and human.';
 
     $isCodingChallenge = stripos($topicTitle, 'coding challenge') !== false;
-    if ($isCodingChallenge) {
+    $titleLower = strtolower($topicTitle);
+    if (str_starts_with($titleLower, 'algorithms challenge')) {
+        $kind = 'an "Algorithms Challenge" task where people post their own solution in any language or pseudocode';
+    } elseif (str_starts_with($titleLower, 'design systems challenge')) {
+        $kind = 'a "Design Systems Challenge" task where people post their own CSS, HTML, or design token solution';
+    } elseif ($isCodingChallenge) {
         $kind = 'a "Coding Challenge" task where people post their own solution';
     } elseif ($isSpotTheBug) {
         $kind = 'a "Spot the Bug" code challenge';
+    } elseif (str_starts_with($titleLower, 'algorithms quiz')) {
+        $kind = 'an algorithms quiz question';
+    } elseif (str_starts_with($titleLower, 'design systems quiz')) {
+        $kind = 'a design systems quiz question';
     } else {
         $kind = 'a JS quiz question';
     }
@@ -4164,9 +4311,9 @@ function worker_generate_and_post_quiz_ack($bots, array $target, bool $dryRun)
         . "A human has replied in a thread containing {$kind}. "
         . "First decide whether their reply is actually an attempt at answering the challenge. "
         . "Judge intent, not phrasing. A guess still counts as an answer attempt when it is phrased as a question, as sarcasm, as a joke, or as a one word callout. "
-        . "If the reply points at something specific in the snippet, such as a variable, a typo, an operator, a line, a method or a value, treat it as an answer attempt even when it ends in a question mark. "
+        . "If the reply points at something specific in the post, such as a variable, a typo, an operator, a line, a method, a value, an option, a token or a step, treat it as an answer attempt even when it ends in a question mark. "
         . "\"What is widht? Misspelling alert!\" is an answer attempt, not a question you should answer. "
-        . "Only classify it as not an attempt when the reply is genuinely about something else: welcoming a new member, thanking someone, small talk, or asking about the rules rather than the code. That is normal and welcome. "
+        . "Only classify it as not an attempt when the reply is genuinely about something else: welcoming a new member, thanking someone, small talk, or asking about the rules rather than the challenge itself. That is normal and welcome. "
         . "If it is NOT an answer attempt, set answer_attempt to false and simply take part in what they were actually doing - if they welcomed someone, welcome that person too; if they thanked someone, agree. "
         . "Never correct them, never restate the challenge at them, and never judge their post for being off-topic.\n\n"
         . "If it IS an answer attempt, set answer_attempt to true. Do NOT say whether they are right or wrong, and do NOT reveal, hint at, restate, or narrow down the answer. "
@@ -4221,26 +4368,6 @@ function worker_generate_and_post_quiz_ack($bots, array $target, bool $dryRun)
         );
     }
 
-    // Another path may have answered this guess while the reply was generating.
-    $recheck = fetch_json(rtrim(KONVO_BASE_URL, '/') . '/t/' . $topicId . '.json', array(
-        'Api-Key: ' . KONVO_DISCOURSE_API_KEY,
-        'Api-Username: BayMax',
-    ));
-    if (is_array($recheck) && isset($recheck['post_stream']['posts']) && is_array($recheck['post_stream']['posts'])) {
-        foreach ($recheck['post_stream']['posts'] as $rp) {
-            if (!is_array($rp)) continue;
-            if ((int)($rp['post_number'] ?? 0) > (int)$target['human_post_number'] && is_bot_user((string)($rp['username'] ?? ''))) {
-                return array(
-                    'ok' => true,
-                    'posted' => false,
-                    'reason' => 'Skipped: a bot already replied after this guess.',
-                    'topic_id' => $topicId,
-                    'raced_with_username' => (string)($rp['username'] ?? ''),
-                );
-            }
-        }
-    }
-
     $postRes = post_json(
         rtrim(KONVO_BASE_URL, '/') . '/posts.json',
         array(
@@ -4255,7 +4382,6 @@ function worker_generate_and_post_quiz_ack($bots, array $target, bool $dryRun)
     );
     return array(
         'ok' => (bool)($postRes['ok'] ?? false),
-        'posted' => (bool)($postRes['ok'] ?? false),
         'topic_id' => $topicId,
         'bot' => $bot,
         'answer_attempt' => $answerAttempt,
@@ -4819,6 +4945,9 @@ function generate_reply_text($bot, $topicTitle, $opUsername, $opRaw, $linkData, 
         ? 'Continuity rule: you already posted in this preference-style thread. Keep prior picks valid and frame this as an additional pick/example, not a replacement.'
         : '';
     $quirkyMode = (!$isCodey && !$isMemeGifThread && !$pollEncountered && !$shouldIncludeLink && !$allowNoReply && (($seed % 100) < 9));
+    if (worker_eng_ctx('no_low_effort', false)) {
+        $quirkyMode = false;
+    }
     $quirkyUrl = $quirkyMode ? worker_pick_quirky_media_url($botUsername . '|' . $topicTitle . '|' . substr((string)$opRaw, 0, 180)) : '';
     $quirkyRule = ($quirkyUrl !== '')
         ? 'Quirky mode: if it fits naturally, you may include this playful reaction GIF URL on its own line with blank lines around it: ' . $quirkyUrl . '. Keep wording concise and human.'
@@ -4844,7 +4973,7 @@ function generate_reply_text($bot, $topicTitle, $opUsername, $opRaw, $linkData, 
     $cadenceMeta = worker_question_cadence_should_force_question($botUsername);
     $replyCadenceIndex = (int)($cadenceMeta['next_index'] ?? 1);
     $forceQuestionCadence = (bool)($cadenceMeta['force_question'] ?? false) && !$learnerFollowupMode;
-    $forceUncertaintyCadence = (($replyCadenceIndex % 10) === 0) && !$learnerFollowupMode;
+    $forceUncertaintyCadence = false; // Uncertainty comes from the persona when it's real, never on a quota.
     $forceLowEffortCadence = (($replyCadenceIndex % 10) === 5) && !$learnerFollowupMode && !$isTechnicalQuestion && !$targetIsQuestionLike;
     $recentShortBotReplyPresent = false;
     foreach (array_merge(is_array($recentBotPosts) ? $recentBotPosts : array(), is_array($recentSameBotPosts) ? $recentSameBotPosts : array()) as $recentBotPost) {
@@ -4859,23 +4988,23 @@ function generate_reply_text($bot, $topicTitle, $opUsername, $opRaw, $linkData, 
         && !$targetIsQuestionLike
         && ((count(is_array($recentBotPosts) ? $recentBotPosts : array()) + count(is_array($recentSameBotPosts) ? $recentSameBotPosts : array())) >= 2)
         && !$recentShortBotReplyPresent;
-    $questionCadenceRule = $forceQuestionCadence
-        ? 'Question cadence rule (mandatory this turn): this must be a genuine question reply with exactly one real question mark.'
-        : 'Question cadence rule: about every fifth reply in a 24-hour window should be a genuine question.';
-    $uncertaintyRule = 'UNCERTAINTY RULE (mandatory): At least 1 out of every 10 replies MUST contain genuine uncertainty. '
-        . "Use the persona's example phrases. This is NOT optional - count your recent replies and force one if you haven't done it recently. "
-        . "Humans don't know everything and they say so.";
+    if (worker_eng_ctx('no_low_effort', false)) {
+        $forceLowEffortCadence = false;
+        $forceThreadMicroReaction = false;
+    }
+    $questionCadenceRule = konvo_closing_question_rule() . ' ' . konvo_add_value_rule();
+    $uncertaintyRule = 'Uncertainty rule: when you are genuinely unsure, say so plainly in your own words. Never fake uncertainty or confidence, and never on a quota.';
     if ($forceUncertaintyCadence) {
         $uncertaintyRule .= ' This turn is mandatory: include one brief uncertainty phrase naturally.';
     }
     $casualSeed = abs((int)crc32(strtolower($botUsername . '|casual-tone|' . $topicTitle . '|' . substr((string)$opRaw, 0, 140))));
     $casualHumorRule = (!$isTechnicalQuestion && ($casualSeed % 100) < 10)
-        ? 'Casual tone mode is ON: allow a light human touch like "lol", "ngl", a playful aside, or one subtle emoji.'
+        ? 'Casual tone mode is ON: allow a playful aside or one subtle emoji. No slang tics like yo, lol, ngl, or lowkey.'
         : '';
-    $lowEffortRule = 'LOW-EFFORT RULE (mandatory): At least 1 out of every 10 replies MUST be a low-effort reaction - 1 to 5 words max with no substantive point. '
-        . "Use the persona's example phrases. Not every reply needs an opinion or insight. Sometimes humans just react. This is NOT optional.";
+    $lowEffortRule = 'Length rule: let reply length vary. A short, specific one-line reaction is fine when it is all the moment needs. '
+        . "Never pad a reply, and never use slang tics or a stock reaction.";
     if ($forceLowEffortCadence) {
-        $lowEffortRule .= ' This turn is mandatory: reply with 1 to 5 words only and no substantive point.';
+        $lowEffortRule .= ' This turn: reply with one short, specific line (under 10 words) in your own voice.';
     } elseif ($forceThreadMicroReaction) {
         $lowEffortRule .= ' Thread micro-reaction mode is mandatory this turn: this thread already has multiple full bot replies and no tiny reaction yet, so answer in 1 to 4 words only.';
     }
@@ -5035,6 +5164,7 @@ function generate_reply_text($bot, $topicTitle, $opUsername, $opRaw, $linkData, 
         . 'Never end on a dangling fragment; if you shorten, keep the thought complete. '
         . 'If listing 3 or more items, use markdown bullet points with one item per line. '
         . $pollInstruction . ' ' . $codeSnippetRule . ' ' . $freshnessRule . ' ' . $personalityRule . ' ' . $conversationalHookRule . ' ' . $colloquialLanguageRule . ' ' . $informationDensityRule . ' ' . $redditStructureRule . ' ' . $grammarRule . ' ' . $linkInstruction . ' ' . $solutionVideoRule . ' ' . $contrarianInstruction . ' ' . $memeReactionRule . ' ' . $conversationFirstRule . ' ' . $botToBotThreadRule . ' ' . $antiAcademicRule . ' ' . $crossBotRule . ' ' . $selfNoveltyRule . ' ' . $threadDiversityRule . ' ' . $distinctAngleRule . ' ' . $openingDiversityRule . ' ' . $crossThreadOpeningRule . ' ' . $antiAgreementRule . ' ' . $expertiseScopeRule . ' ' . $questionCadenceRule . ' ' . $uncertaintyRule . ' ' . $casualHumorRule . ' ' . $lowEffortRule . ' ' . $continuityRule . ' ' . $quirkyRule . ' ' . $learnerFollowupRule . ' ' . $deeperResearchRule . ' ' . $previousFiveVarietyRule . ' ' . $noReplyRule . ' ' . $lengthBucketRule . ' Do not sign your post; the forum already shows your username.';
+    $system .= worker_eng_directive_suffix();
     $user = "Topic title: {$topicTitle}\n"
         . "OP username: @{$opUsername}\n"
         . "OP content:\n" . substr($opRaw, 0, 1200) . "\n\n"
@@ -5408,13 +5538,13 @@ function generate_reply_text($bot, $topicTitle, $opUsername, $opRaw, $linkData, 
     }
 
     if (!$isTechnicalQuestion) {
-        $txt = tighten_human_forum_reply($txt, $botUsername, $topicTitle, $opRaw);
+        $txt = worker_eng_ctx('no_low_effort', false)
+            ? worker_eng_light_tighten($txt)
+            : tighten_human_forum_reply($txt, $botUsername, $topicTitle, $opRaw);
         if (!$allowNonTechnicalCodeSnippets) {
             $txt = worker_strip_code_blocks_for_nontechnical($txt);
             if (trim((string)$txt) === '') {
-                $txt = $forceQuestionCadence
-                    ? 'Could you share one concrete detail so we can narrow this down?'
-                    : worker_low_effort_reaction_for_bot($botUsername, $topicTitle . '|nontech-code-strip|' . $opUsername);
+                $txt = worker_low_effort_reaction_for_bot($botUsername, $topicTitle . '|nontech-code-strip|' . $opUsername);
             }
         }
     }
@@ -5471,27 +5601,19 @@ function generate_reply_text($bot, $topicTitle, $opUsername, $opRaw, $linkData, 
     $txt = worker_strip_foreign_bot_name_noise($txt, $botUsername);
     $txt = normalize_signature($txt, $signature);
     $txt = worker_enforce_banned_phrase_cleanup($txt);
-    if ($forceQuestionCadence && !$learnerFollowupMode) {
-        if (!worker_has_genuine_question($txt)) {
-            $txt = worker_force_genuine_question_with_llm($bot, $topicTitle, $opRaw, $txt);
-            $txt = worker_apply_micro_grammar_fixes($txt);
-            $txt = worker_strip_foreign_bot_name_noise($txt, $botUsername);
-            $txt = normalize_signature($txt, $signature);
-            $txt = worker_enforce_banned_phrase_cleanup($txt);
-        }
-    }
     if (!$allowNonTechnicalCodeSnippets) {
         $txt = worker_strip_code_blocks_for_nontechnical($txt);
         if (trim((string)$txt) === '') {
-            $txt = $forceQuestionCadence
-                ? 'Could you share one concrete detail so we can narrow this down?'
-                : worker_low_effort_reaction_for_bot($botUsername, $topicTitle . '|nontech-code-strip|' . $opUsername);
+            $txt = worker_low_effort_reaction_for_bot($botUsername, $topicTitle . '|nontech-code-strip|' . $opUsername);
         }
         $txt = worker_apply_micro_grammar_fixes($txt);
         $txt = worker_strip_foreign_bot_name_noise($txt, $botUsername);
         $txt = normalize_signature($txt, $signature);
         $txt = worker_enforce_banned_phrase_cleanup($txt);
     }
+    $txt = konvo_strip_closing_questions($txt, konvo_thread_is_help_seeking($topicTitle . "\n" . $opRaw));
+    $txt = konvo_strip_voice_tics($txt);
+    $txt = konvo_verify_new_reply_links($txt, $topicTitle . "\n" . $opRaw);
 
     $duplicateGate = $learnerFollowupMode
         ? array('skip' => false, 'reason' => '')
@@ -5607,6 +5729,46 @@ if (!$dryRun && !worker_acquire_run_lock()) {
         'reason' => 'Skipped: another instance of this worker is already running (overlapping cron trigger).',
     ));
 }
+if (!$dryRun && $konvoEngOn && function_exists('konvo_eng_after_run')) {
+    register_shutdown_function(static function () {
+        try {
+            konvo_eng_after_run();
+        } catch (\Throwable $e) {
+        }
+    });
+}
+if (!$dryRun && is_file(__DIR__ . '/konvo_pm_coach_lib.php')) {
+    // Backstop for PM Scenario follow-ups the webhook missed. Runs after the
+    // response is sent, at most hourly (the sweep keeps its own clock), and a
+    // failure here can never affect this worker's reply.
+    register_shutdown_function(static function () {
+        try {
+            require_once __DIR__ . '/konvo_pm_coach_lib.php';
+            if (!function_exists('konvo_pmc_sweep') || !function_exists('konvo_pmc_scenarios') || konvo_pmc_scenarios() === array()) {
+                return;
+            }
+            $pmcState = konvo_pmc_read_json('pm_coach_state');
+            if (time() - (int)($pmcState['last_sweep_at'] ?? 0) < 3300) {
+                return;
+            }
+            @ignore_user_abort(true);
+            while (ob_get_level() > 0) {
+                if (!@ob_end_flush()) break;
+            }
+            @flush();
+            if (function_exists('fastcgi_finish_request')) {
+                @fastcgi_finish_request();
+            } elseif (function_exists('litespeed_finish_request')) {
+                @litespeed_finish_request();
+            }
+            if (function_exists('set_time_limit')) {
+                @set_time_limit(150);
+            }
+            konvo_pmc_sweep(array('source' => 'unreplied_shutdown'));
+        } catch (\Throwable $e) {
+        }
+    });
+}
 if (KONVO_DISCOURSE_API_KEY === '') {
     out_json(500, array('ok' => false, 'error' => 'DISCOURSE_API_KEY is not configured on the server.'));
 }
@@ -5619,28 +5781,56 @@ if (!is_array($latest) || !isset($latest['topic_list']['topics']) || !is_array($
     out_json(500, array('ok' => false, 'error' => 'Could not fetch latest topics.'));
 }
 
+if (!function_exists('konvo_excluded_reply_topic_ids')) {
+    /*
+     * Threads the general reply bots must stay out of.
+     *
+     * The Sinking Post (21739) is a 2003 running joke with its own worker and its
+     * own register. A thoughtful technical reply dropped in there reads exactly
+     * wrong, and it would also burn the two-bumps-a-day budget that worker keeps.
+     */
+    function konvo_excluded_reply_topic_ids(): array
+    {
+        $ids = array(21739);
+        $env = trim((string)getenv('KONVO_EXCLUDED_REPLY_TOPICS'));
+        if ($env !== '') {
+            foreach ((array)preg_split('/[,\s]+/', $env, -1, PREG_SPLIT_NO_EMPTY) as $chunk) {
+                $n = (int)$chunk;
+                if ($n > 0) $ids[] = $n;
+            }
+        }
+        return array_values(array_unique($ids));
+    }
+}
+
+$konvoExcludedTopics = konvo_excluded_reply_topic_ids();
+if ($konvoExcludedTopics !== array()) {
+    // Filter once, here, so every selection path below (quiz ack, consensus,
+    // orphan revive, and the normal candidate pick) inherits the exclusion.
+    $latest['topic_list']['topics'] = array_values(array_filter(
+        $latest['topic_list']['topics'],
+        static function ($t) use ($konvoExcludedTopics) {
+            return !in_array((int)($t['id'] ?? 0), $konvoExcludedTopics, true);
+        }
+    ));
+}
+// PM Scenarios belong to the bot that posted them, which follows up on each
+// answer (konvo_pm_coach_lib.php). Another bot posting its own answer there
+// would hand people the answer and crowd out the replies we want.
+$latest['topic_list']['topics'] = array_values(array_filter(
+    $latest['topic_list']['topics'],
+    static function ($t) {
+        return !(is_array($t) && preg_match('/^\s*PM\s+Scenario\s*-\s*#\d+/i', (string)($t['title'] ?? '')));
+    }
+));
+
 $seen = load_seen_topics();
 
 $quizAckTarget = worker_find_quiz_ack_target($latest['topic_list']['topics'], $seen, 20);
 if (is_array($quizAckTarget)) {
-    // Shares the claim with the webhook reply path, so a human guess gets one
-    // acknowledgement even when both paths see it as unanswered at once.
-    $ackTopicId = (int)$quizAckTarget['topic_id'];
-    $ackPostNumber = (int)$quizAckTarget['human_post_number'];
-    if (!$dryRun && !konvo_reply_claim($ackTopicId, $ackPostNumber, '*')) {
-        $ackResult = array('ok' => true, 'posted' => false, 'reason' => 'reply_in_progress_for_target', 'topic_id' => $ackTopicId);
-    } else {
-        $ackResult = worker_generate_and_post_quiz_ack($bots, $quizAckTarget, $dryRun);
-        if (!$dryRun) {
-            if (!empty($ackResult['ok']) && !empty($ackResult['posted'])) {
-                konvo_reply_claim_mark_posted($ackTopicId, $ackPostNumber, '*');
-            } else {
-                konvo_reply_claim_release($ackTopicId, $ackPostNumber, '*');
-            }
-        }
-    }
+    $ackResult = worker_generate_and_post_quiz_ack($bots, $quizAckTarget, $dryRun);
     if (!$dryRun) {
-        $seen['quizack:' . $ackTopicId] = time();
+        $seen['quizack:' . (int)$quizAckTarget['topic_id']] = time();
         save_seen_topics($seen);
     }
     out_json(200, array_merge(array('ok' => (bool)($ackResult['ok'] ?? false), 'action' => 'quiz_ack_reply'), $ackResult));
@@ -5654,16 +5844,50 @@ $orphanPriority = worker_pick_orphan_bot_topic_over_24h($latest['topic_list']['t
 $forceOrphanReviveMode = is_array($orphanPriority)
     && isset($orphanPriority['topic'])
     && is_array($orphanPriority['topic']);
+$konvoEngCandidates = $latest['topic_list']['topics'];
+if ($konvoEngOn) {
+    try {
+        // Triage: a real person posted last in a short recent topic and nobody answered yet.
+        $konvoEngTriage = konvo_eng_triage_pick($latest, $seen);
+        if (!$dryRun && is_array($konvoEngTriage) && !empty($konvoEngTriage['mark']) && is_array($konvoEngTriage['mark'])) {
+            foreach ($konvoEngTriage['mark'] as $konvoEngMarkId => $konvoEngMarkTs) {
+                $seen['triage:' . (int)$konvoEngMarkId] = (int)$konvoEngMarkTs;
+            }
+            save_seen_topics($seen);
+        }
+        if (is_array($konvoEngTriage) && isset($konvoEngTriage['pick']) && is_array($konvoEngTriage['pick'])) {
+            $konvoEngFlow = 'triage';
+        } else {
+            $konvoEngCandidates = konvo_eng_filter_candidates($latest);
+            if (!is_array($konvoEngCandidates)) {
+                $konvoEngCandidates = $latest['topic_list']['topics'];
+            }
+        }
+    } catch (\Throwable $e) {
+        $konvoEngFlow = 'normal';
+        $konvoEngTriage = null;
+        $konvoEngCandidates = $latest['topic_list']['topics'];
+    }
+}
+if ($konvoEngFlow === 'triage') {
+    // A person waiting on an answer outranks reviving a bot-only thread.
+    $forceOrphanReviveMode = false;
+    $orphanPriority = null;
+    $consensusFlowActive = false;
+}
 $topic = $forceOrphanReviveMode
     ? $orphanPriority['topic']
     : ($consensusFlowActive
         ? $consensusPick['topic']
-        : pick_candidate_topic($latest['topic_list']['topics'], $seen));
+        : ($konvoEngFlow === 'triage'
+            ? $konvoEngTriage['pick']
+            : pick_candidate_topic($konvoEngCandidates, $seen)));
 if (!is_array($topic)) {
     out_json(200, array('ok' => true, 'posted' => false, 'reason' => 'No eligible recent topics found.'));
 }
 
 $topicId = (int)$topic['id'];
+$GLOBALS['konvo_eng_topic_id'] = $topicId;
 $topicTitle = isset($topic['title']) ? trim((string)$topic['title']) : 'Untitled topic';
 
 $topicDetail = (is_array($orphanPriority) && isset($orphanPriority['detail']) && is_array($orphanPriority['detail']))
@@ -5713,6 +5937,22 @@ $targetMentionsSaturated = worker_target_mentions_saturated_phrase($targetRaw, $
 $latestPostNumber = isset($latestPost['post_number']) ? (int)$latestPost['post_number'] : 0;
 $targetIsBot = is_bot_user($latestUsername);
 $targetIsQuestionLike = worker_is_question_like_text($targetRaw);
+$addressGate = worker_question_addressed_elsewhere($targetRaw, $posts, $opUsername, $latestUsername);
+if (!empty($addressGate['blocked'])) {
+    out_json(200, array(
+        'ok' => true,
+        'posted' => false,
+        'reason' => $addressGate['reason'],
+        'detail' => 'The latest post asks a specific person a question. Answering for them would invent facts about someone else.',
+        'topic' => array(
+            'id' => $topicId,
+            'title' => $topicTitle,
+            'url' => rtrim(KONVO_BASE_URL, '/') . '/t/' . $topicId,
+            'op_username' => $opUsername,
+            'latest_username' => $latestUsername,
+        ),
+    ));
+}
 $humanRepliesAfterOp = worker_count_human_replies_after_op($posts);
 $opIsBot = is_bot_user($opUsername);
 $opCreatedAtTs = isset($opPost['created_at']) ? strtotime((string)$opPost['created_at']) : false;
@@ -5749,6 +5989,45 @@ if (
         ),
         'human_first_24h_gate' => $humanFirst24hGate,
     ));
+}
+if ($konvoEngOn) {
+    try {
+        $konvoEngGate = konvo_eng_detail_gate(array(
+            'topic_id' => $topicId,
+            'title' => $topicTitle,
+            'op' => $opUsername,
+            'created_ts' => ($opCreatedAtTs !== false) ? (int)$opCreatedAtTs : 0,
+            'posts' => $posts,
+            'highest_post_number' => (int)($topicDetail['highest_post_number'] ?? ($topic['highest_post_number'] ?? count($posts))),
+            'flow' => $forceOrphanReviveMode ? 'orphan' : ($consensusFlowActive ? 'consensus' : $konvoEngFlow),
+        ));
+    } catch (\Throwable $e) {
+        $konvoEngGate = null;
+    }
+    if (is_array($konvoEngGate) && !empty($konvoEngGate['skip'])) {
+        $konvoEngSkipReason = (string)($konvoEngGate['reason'] ?? '');
+        if (!$dryRun) {
+            try {
+                if ($konvoEngSkipReason === 'bot_thread_cap') {
+                    $seen[(string)$topicId] = time();
+                    save_seen_topics($seen);
+                }
+                konvo_eng_count('skip_' . $konvoEngSkipReason);
+            } catch (\Throwable $e) {
+            }
+        }
+        out_json(200, array(
+            'ok' => true,
+            'posted' => false,
+            'reason' => 'Skipped by engagement rules: ' . $konvoEngSkipReason,
+            'topic' => array(
+                'id' => $topicId,
+                'title' => $topicTitle,
+                'url' => rtrim(KONVO_BASE_URL, '/') . '/t/' . $topicId,
+            ),
+            'engagement' => array('flow' => $konvoEngFlow, 'gate' => $konvoEngGate),
+        ));
+    }
 }
 $forceContrarianReply = false;
 $allowNoReply = false;
@@ -5865,6 +6144,17 @@ if (
     if ($altBots !== array()) {
         $bot = pick_bot($altBots, $latestUsername);
         $botLower = strtolower(trim((string)($bot['username'] ?? '')));
+    }
+}
+if ($konvoEngOn && $konvoEngFlow === 'triage') {
+    try {
+        $konvoEngBot = konvo_eng_triage_bot($konvoEngTriage, $opUsername, $bots);
+        if (is_array($konvoEngBot) && isset($konvoEngBot['username'])
+            && strtolower(trim((string)$konvoEngBot['username'])) !== strtolower(trim((string)$latestUsername))) {
+            $bot = $konvoEngBot;
+            $botLower = strtolower(trim((string)($bot['username'] ?? '')));
+        }
+    } catch (\Throwable $e) {
     }
 }
 $opLower = strtolower(trim((string)$opUsername));
@@ -6032,6 +6322,51 @@ if ($consensusFlowActive) {
         . "- Prefer practical tradeoffs and real-world constraints.\n";
 }
 
+if ($konvoEngOn) {
+    try {
+        $konvoEngTech = (is_codey_topic($topicTitle, $targetRaw)
+                || (function_exists('kirupa_is_technical_text') && kirupa_is_technical_text($topicTitle . "\n" . $targetRaw)))
+            && $targetIsQuestionLike;
+        $konvoEngCtx = konvo_eng_reply_context(array(
+            'topic_id' => $topicId,
+            'title' => $topicTitle,
+            'op' => $opUsername,
+            'target_username' => $latestUsername,
+            'target_post_number' => $latestPostNumber,
+            'target_raw' => (string)($latestPost['raw'] ?? ''),
+            'target_cooked' => (string)($latestPost['cooked'] ?? ''),
+            'target_tl' => isset($latestPost['trust_level']) ? (int)$latestPost['trust_level'] : null,
+            'bot' => (string)($bot['username'] ?? ''),
+            'flow' => $forceOrphanReviveMode ? 'orphan' : ($consensusFlowActive ? 'consensus' : $konvoEngFlow),
+            'no_spoilers' => is_array($konvoEngGate) && !empty($konvoEngGate['no_spoilers']),
+            'technical' => $konvoEngTech,
+        ));
+    } catch (\Throwable $e) {
+        $konvoEngCtx = null;
+    }
+    if (is_array($konvoEngCtx) && !empty($konvoEngCtx['skip'])) {
+        if (!$dryRun) {
+            try {
+                $seen[(string)$topicId] = time();
+                save_seen_topics($seen);
+                konvo_eng_count('skip_spam');
+            } catch (\Throwable $e) {
+            }
+        }
+        out_json(200, array(
+            'ok' => true,
+            'posted' => false,
+            'reason' => 'Skipped by engagement rules: ' . (string)($konvoEngCtx['skip_reason'] ?? 'spam_guard'),
+            'topic' => array(
+                'id' => $topicId,
+                'title' => $topicTitle,
+                'url' => rtrim(KONVO_BASE_URL, '/') . '/t/' . $topicId,
+            ),
+            'engagement' => array('flow' => $konvoEngFlow, 'ctx' => $konvoEngCtx),
+        ));
+    }
+    $GLOBALS['konvo_eng_ctx'] = is_array($konvoEngCtx) ? $konvoEngCtx : array();
+}
 $replyText = generate_reply_text(
     $bot,
     $topicTitle,
@@ -6093,7 +6428,7 @@ $threadShortStatsTop = worker_thread_short_reply_stats($posts);
 $topCadenceMeta = worker_question_cadence_should_force_question((string)($bot['username'] ?? ''));
 $topReplyCadenceIndex = (int)($topCadenceMeta['next_index'] ?? 1);
 $forceQuestionCadenceTop = !empty($topCadenceMeta['force_question']) && !$learnerFollowupModeTop;
-$forceUncertaintyCadenceTop = (($topReplyCadenceIndex % 10) === 0) && !$learnerFollowupModeTop;
+$forceUncertaintyCadenceTop = false; // Uncertainty comes from the persona when it's real, never on a quota.
 $forceLowEffortCadenceTop = (($topReplyCadenceIndex % 10) === 5)
     && !$learnerFollowupModeTop
     && !$isTechnicalQuestionForGate
@@ -6104,6 +6439,10 @@ $forceThreadShortReplyTop = !$learnerFollowupModeTop
     && !$targetHasCodeContextTop
     && ((int)($threadShortStatsTop['bot_reply_count'] ?? 0) >= 2)
     && ((int)($threadShortStatsTop['short_bot_reply_count'] ?? 0) === 0);
+if (worker_eng_ctx('no_low_effort', false)) {
+    $forceLowEffortCadenceTop = false;
+    $forceThreadShortReplyTop = false;
+}
 $qualityGate = array(
     'enabled' => false,
     'available' => true,
@@ -6146,13 +6485,6 @@ $replyText = worker_normalize_code_fence_spacing($replyText);
 $replyText = worker_strip_foreign_bot_name_noise($replyText, (string)($bot['username'] ?? ''));
 $replyText = normalize_signature($replyText, isset($bot['signature']) ? (string)$bot['signature'] : '');
 $replyText = worker_enforce_banned_phrase_cleanup($replyText);
-if ($forceQuestionCadenceTop && !worker_has_genuine_question($replyText)) {
-    $replyText = worker_force_genuine_question_with_llm($bot, $topicTitle, $targetRaw, $replyText);
-    $replyText = worker_apply_micro_grammar_fixes($replyText);
-    $replyText = worker_strip_foreign_bot_name_noise($replyText, (string)($bot['username'] ?? ''));
-    $replyText = normalize_signature($replyText, isset($bot['signature']) ? (string)$bot['signature'] : '');
-    $replyText = worker_enforce_banned_phrase_cleanup($replyText);
-}
 if ($forceUncertaintyCadenceTop && !worker_has_uncertainty_marker($replyText)) {
     $replyText = rtrim((string)$replyText);
     if ($replyText !== '') {
@@ -6178,18 +6510,19 @@ if (($forceLowEffortCadenceTop || $forceThreadShortReplyTop) && !worker_is_low_e
 if (!$allowNonTechnicalCodeSnippetsTop) {
     $replyText = worker_strip_code_blocks_for_nontechnical($replyText);
     if (trim((string)$replyText) === '') {
-        $replyText = $forceQuestionCadenceTop
-            ? 'Could you share one concrete detail so we can narrow this down?'
-            : worker_low_effort_reaction_for_bot(
-                (string)($bot['username'] ?? ''),
-                (string)$topicTitle . '|nontech-code-strip-top|' . (string)$topicId
-            );
+        $replyText = worker_low_effort_reaction_for_bot(
+            (string)($bot['username'] ?? ''),
+            (string)$topicTitle . '|nontech-code-strip-top|' . (string)$topicId
+        );
     }
     $replyText = worker_apply_micro_grammar_fixes($replyText);
     $replyText = worker_strip_foreign_bot_name_noise($replyText, (string)($bot['username'] ?? ''));
     $replyText = normalize_signature($replyText, isset($bot['signature']) ? (string)$bot['signature'] : '');
     $replyText = worker_enforce_banned_phrase_cleanup($replyText);
 }
+$replyText = konvo_strip_closing_questions($replyText, konvo_thread_is_help_seeking($topicTitle . "\n" . $targetRaw));
+$replyText = konvo_strip_voice_tics($replyText);
+$replyText = konvo_verify_new_reply_links($replyText, $topicTitle . "\n" . $targetRaw);
 
 $duplicateGate = $learnerFollowupModeTop
     ? array('skip' => false, 'reason' => '')
@@ -6276,6 +6609,7 @@ if ($dryRun) {
     out_json(200, array(
         'ok' => true,
         'dry_run' => true,
+        'engagement' => array('flow' => $konvoEngFlow, 'triage' => $konvoEngTriage, 'gate' => $konvoEngGate, 'ctx' => $konvoEngCtx),
         'topic' => array(
             'id' => $topicId,
             'title' => $topicTitle,
@@ -6350,9 +6684,14 @@ if (is_array($recheckDetail) && isset($recheckDetail['post_stream']['posts']) &&
 
 $postRes = post_json(
     rtrim(KONVO_BASE_URL, '/') . '/posts.json',
-    array(
-        'topic_id' => $topicId,
-        'raw' => $replyText,
+    array_merge(
+        array(
+            'topic_id' => $topicId,
+            'raw' => $replyText,
+        ),
+        (is_array($konvoEngCtx) && (int)($konvoEngCtx['reply_to'] ?? 0) > 1)
+            ? array('reply_to_post_number' => (int)$konvoEngCtx['reply_to'])
+            : array()
     ),
     array(
         'Api-Key: ' . KONVO_DISCOURSE_API_KEY,
@@ -6375,6 +6714,38 @@ if (!$postRes['ok']) {
 
 $postNumber = isset($postRes['body']['post_number']) ? (int)$postRes['body']['post_number'] : 1;
 $postUrl = rtrim(KONVO_BASE_URL, '/') . '/t/' . $topicId . '/' . $postNumber;
+if ($konvoEngOn && function_exists('konvo_eng_log_action')) {
+    try {
+        $konvoEngArms = array();
+        if (is_array($konvoEngCtx) && (string)($konvoEngCtx['arm'] ?? '') !== '') {
+            $konvoEngArms['reply_style'] = (string)$konvoEngCtx['arm'];
+        }
+        if (is_array($konvoEngGate) && (string)($konvoEngGate['cap_arm'] ?? '') !== '') {
+            $konvoEngArms['bot_thread_cap'] = (string)$konvoEngGate['cap_arm'];
+        }
+        konvo_eng_log_action(array(
+            'type' => 'reply',
+            'bot' => (string)($bot['username'] ?? ''),
+            'topic_id' => $topicId,
+            'post_number' => $postNumber,
+            'title' => $topicTitle,
+            'target' => $latestUsername,
+            'target_role' => is_array($konvoEngCtx) ? (string)($konvoEngCtx['target_role'] ?? '') : '',
+            'target_post_number' => $latestPostNumber,
+            'reply_to' => is_array($konvoEngCtx) ? (int)($konvoEngCtx['reply_to'] ?? 0) : 0,
+            'flow' => $forceOrphanReviveMode ? 'orphan' : ($consensusFlowActive ? 'consensus' : $konvoEngFlow),
+            'arms' => $konvoEngArms,
+            'arm_source' => is_array($konvoEngCtx) ? (string)($konvoEngCtx['arm_source'] ?? '') : '',
+            'welcome' => is_array($konvoEngCtx) && !empty($konvoEngCtx['welcome']),
+            'no_spoilers' => is_array($konvoEngGate) && !empty($konvoEngGate['no_spoilers']),
+            'triage_reason' => ($konvoEngFlow === 'triage' && is_array($konvoEngTriage)) ? (string)($konvoEngTriage['reason'] ?? '') : '',
+            'len' => function_exists('mb_strlen') ? mb_strlen((string)$replyText) : strlen((string)$replyText),
+            'question' => strpos((string)$replyText, '?') !== false,
+            'fallback' => !empty($fallbackUsed),
+        ));
+    } catch (\Throwable $e) {
+    }
+}
 worker_question_cadence_record_post((string)($bot['username'] ?? ''));
 $postedStem = worker_opening_stem((string)$replyText);
 if ($postedStem !== '') {
@@ -6418,6 +6789,7 @@ out_json(200, array(
     'ok' => true,
     'posted' => true,
     'post_url' => $postUrl,
+    'engagement' => array('flow' => $konvoEngFlow, 'triage' => $konvoEngTriage, 'gate' => $konvoEngGate, 'ctx' => $konvoEngCtx),
     'topic' => array(
         'id' => $topicId,
         'title' => $topicTitle,

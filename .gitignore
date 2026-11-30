@@ -1,13 +1,29 @@
-# Sensitive/local runtime files
-.htaccess
+__pycache__/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+_vti_*
+dwsync.xml
+*.mno
+*.bak
+*~
+*.orig
+
+# Runtime
+error_log
+node_modules/
+
+# Not part of the site
+outputs/
+delete/
+temp/
+Temp2/
+
+# Never commit secrets; keep them in ~/.netrc or ~/.kirupa/
+migration/SECRETS.md
 .env
 .env.*
 
-# Runtime state/logs
-.konvo_state/
-_notes/
-error_log
-*.log
-
-# OS/editor
-.DS_Store
+# Forum bot runtime state (tests and local runs write here; the live copy stays on the server)
+/.konvo_state/

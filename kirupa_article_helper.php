@@ -142,24 +142,23 @@ function kirupa_fetch_llms_links(): array
         return $cache;
     }
 
-    $ch = curl_init('https://www.kirupa.com/llms.txt');
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 12,
-    ]);
-    $raw = curl_exec($ch);
-    $err = curl_error($ch);
-    curl_close($ch);
-
-    if ($raw === false || $err !== '') {
-        $localPath = __DIR__ . '/llms.txt';
-        if (is_file($localPath) && is_readable($localPath)) {
-            $fallback = @file_get_contents($localPath);
-            if (is_string($fallback) && trim($fallback) !== '') {
-                $raw = $fallback;
-                $err = '';
-            }
-        }
+    // The site's own llms.txt sits next to this file on the server, so read it
+    // directly and only fall back to the network copy when it is missing.
+    $raw = false;
+    $err = '';
+    $localPath = __DIR__ . '/llms.txt';
+    if (is_file($localPath) && is_readable($localPath)) {
+        $raw = @file_get_contents($localPath);
+    }
+    if (!is_string($raw) || trim($raw) === '') {
+        $ch = curl_init('https://www.kirupa.com/llms.txt');
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 12,
+        ]);
+        $raw = curl_exec($ch);
+        $err = curl_error($ch);
+        curl_close($ch);
     }
     if (!is_string($raw) || trim($raw) === '' || $err !== '') {
         $cache = [];

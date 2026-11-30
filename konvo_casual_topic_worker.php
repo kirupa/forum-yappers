@@ -10,6 +10,12 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/konvo_community_helper.php';
+if (konvo_runtime_enabled()) {
+    konvo_community_endpoint();
+    exit;
+}
+
 require_once __DIR__ . '/konvo_anthropic_client.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -1972,42 +1978,9 @@ function casual_generate_with_llm(array $bot, string $signature, array $recent, 
 
 function casual_post_topic(string $botUsername, string $title, string $raw, int $categoryId): array
 {
-    if (!function_exists('curl_init')) {
-        return array('ok' => false, 'status' => 0, 'error' => 'curl_init unavailable', 'body' => array(), 'raw' => '');
-    }
-
-    $payload = array(
-        'title' => $title,
-        'raw' => $raw,
-        'category' => $categoryId,
-    );
-
-    $ch = curl_init(rtrim(KONVO_BASE_URL, '/') . '/posts.json');
-    curl_setopt_array($ch, array(
-        CURLOPT_POST => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 35,
-        CURLOPT_HTTPHEADER => array(
-            'Content-Type: application/json',
-            'Api-Key: ' . KONVO_API_KEY,
-            'Api-Username: ' . $botUsername,
-        ),
-        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES),
-    ));
-
-    $body = curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $err = curl_error($ch);
-    curl_close($ch);
-
-    $decoded = json_decode((string)$body, true);
-    return array(
-        'ok' => ($err === '' && $status >= 200 && $status < 300 && is_array($decoded)),
-        'status' => $status,
-        'error' => $err,
-        'body' => is_array($decoded) ? $decoded : array(),
-        'raw' => (string)$body,
-    );
+    return konvo_community_write(rtrim(KONVO_BASE_URL, '/') . '/posts.json', [
+        'Content-Type: application/json', 'Api-Key: ' . KONVO_API_KEY, 'Api-Username: ' . $botUsername,
+    ], ['title' => (string)$title, 'raw' => (string)$raw, 'category' => (int)$categoryId]);
 }
 
 $providedKey = isset($_GET['key']) ? (string)$_GET['key'] : '';
@@ -2036,17 +2009,24 @@ $force = isset($_GET['force']) && (string)$_GET['force'] === '1';
 $allowNewTopicsEnv = strtolower(trim((string)getenv('KONVO_ALLOW_NEW_TOPICS')));
 $allowNewTopics = in_array($allowNewTopicsEnv, array('1', 'true', 'yes', 'on'), true);
 $allowCasualEnv = strtolower(trim((string)KONVO_ALLOW_CASUAL_TOPIC_POSTS));
+// An explicit "off" for casual topics is a veto, not just one vote. Otherwise
+// KONVO_ALLOW_NEW_TOPICS=1 (which Spot the Bug and Coding Challenge both need)
+// would OR this worker straight back on, leaving no way to pause the news
+// summarizer without also silencing the two workers we want to keep.
+$casualExplicitlyOff = in_array($allowCasualEnv, array('0', 'false', 'no', 'off'), true);
 $allowCasualTopics = ($allowCasualEnv === '')
     ? true
     : in_array($allowCasualEnv, array('1', 'true', 'yes', 'on'), true);
-$allowPosting = $allowNewTopics || $allowCasualTopics;
+$allowPosting = !$casualExplicitlyOff && ($allowNewTopics || $allowCasualTopics);
 
 if (!$dryRun && !$allowPosting && !$force) {
     casual_out(200, array(
         'ok' => true,
         'posted' => false,
-        'reason' => 'new_topic_creation_disabled',
-        'hint' => 'Set KONVO_ALLOW_CASUAL_TOPIC_POSTS=1 (or KONVO_ALLOW_NEW_TOPICS=1) or pass force=1 to override.',
+        'reason' => $casualExplicitlyOff ? 'casual_topics_paused' : 'new_topic_creation_disabled',
+        'hint' => $casualExplicitlyOff
+            ? 'News summaries are paused. Remove KONVO_ALLOW_CASUAL_TOPIC_POSTS=0 from .htaccess (or set it to 1) to resume.'
+            : 'Set KONVO_ALLOW_CASUAL_TOPIC_POSTS=1 (or KONVO_ALLOW_NEW_TOPICS=1) or pass force=1 to override.',
     ));
 }
 

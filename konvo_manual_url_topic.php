@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/konvo_anthropic_client.php';
+require_once __DIR__ . '/kirupabot/openai_client.php';
 
 /*
  * Mobile-friendly manual topic composer.
@@ -15,6 +15,10 @@ require_once __DIR__ . '/konvo_anthropic_client.php';
  */
 
 require_once __DIR__ . '/konvo_soul_helper.php';
+// Direct OpenAI calls below are written to the AI spending ledger (/dashboard/chat.htm#ai).
+if (is_file(__DIR__ . '/kirupabot/ai_usage.php')) {
+    require_once __DIR__ . '/kirupabot/ai_usage.php';
+}
 $konvoForumPromptHelper = __DIR__ . '/konvo_forum_prompt_helper.php';
 if (is_file($konvoForumPromptHelper)) {
     require_once $konvoForumPromptHelper;
@@ -26,12 +30,13 @@ if (is_file($konvoModelRouter)) {
 if (!function_exists('konvo_model_for_task')) {
     function konvo_model_for_task(string $task, array $ctx = array()): string
     {
-        return 'claude-opus-5';
+        return 'gpt-5.4';
     }
 }
 
 if (!defined('KONVO_BASE_URL')) define('KONVO_BASE_URL', 'https://forum.kirupa.com');
 if (!defined('KONVO_API_KEY')) define('KONVO_API_KEY', trim((string)getenv('DISCOURSE_API_KEY')));
+if (!defined('KONVO_OPENAI_API_KEY')) define('KONVO_OPENAI_API_KEY', trim(kirupa_openai_setting('OPENAI_API_KEY')));
 if (!defined('KONVO_SECRET')) define('KONVO_SECRET', trim((string)getenv('DISCOURSE_WEBHOOK_SECRET')));
 if (!defined('KONVO_TALK_CATEGORY_ID')) define('KONVO_TALK_CATEGORY_ID', 34);
 if (!defined('KONVO_WEBDEV_CATEGORY_ID')) define('KONVO_WEBDEV_CATEGORY_ID', 42);
@@ -413,7 +418,7 @@ function konvo_manual_post_topic($botUsername, $title, $raw, $categoryId)
 function konvo_manual_generate_draft($bot, $url, $pageTitle, $pageDescription, $notes)
 {
     if (!function_exists('curl_init')) return array('ok' => false, 'error' => 'curl_init unavailable');
-    if (KONVO_ANTHROPIC_API_KEY === '') return array('ok' => false, 'error' => 'ANTHROPIC_API_KEY missing');
+    if (KONVO_OPENAI_API_KEY === '') return array('ok' => false, 'error' => 'OPENAI_API_KEY missing');
 
     $soulPrompt = function_exists('konvo_compose_casual_topic_persona_prompt')
         ? konvo_compose_casual_topic_persona_prompt(
@@ -451,12 +456,11 @@ function konvo_manual_generate_draft($bot, $url, $pageTitle, $pageDescription, $
         'temperature' => 0.8,
     );
 
-    $__aiRes = konvo_anthropic_chat_json($payload, 60);
-    $status = (int)($__aiRes['status'] ?? 0);
-    $err = ($__aiRes['ok'] ?? false) ? '' : (string)($__aiRes['error'] ?? 'Claude request failed');
-    $raw = ($__aiRes['ok'] ?? false)
-        ? (string)json_encode($__aiRes['body'], JSON_UNESCAPED_SLASHES)
-        : false;
+    if (function_exists('konvo_with_conceptual_rule')) $payload = konvo_with_conceptual_rule($payload);
+    $aiResult = kirupa_openai_request($payload, 30);
+    $raw = $aiResult['raw'];
+    $status = $aiResult['status'];
+    $err = $aiResult['error'];
     if ($raw === false || $err !== '' || $status < 200 || $status >= 300) {
         return array('ok' => false, 'error' => 'OpenAI request failed.');
     }
@@ -505,6 +509,12 @@ function konvo_manual_page_shell($title, $bodyHtml)
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>{$titleEsc}</title>
+<meta property="og:title" content="{$titleEsc}">
+<meta property="og:description" content="{$titleEsc}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://www.kirupa.com/konvo_manual_url_topic.php">
+<meta property="og:image" content="https://www.kirupa.com/images/s/1.png">
+<meta property="og:site_name" content="KIRUPA">
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }

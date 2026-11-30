@@ -1,7 +1,8 @@
 <?php
 
 /*
- * Shared LLM transport. Currently routed to Google Gemini.
+ * Shared LLM transport. Uses the site's OpenAI client when installed; older
+ * installations retain Gemini. A failed request never switches providers.
  *
  * The filename and konvo_anthropic_chat_json() are historical: 30+ workers
  * already require this file and call that function, so both names are kept.
@@ -17,28 +18,56 @@
  *   temperature / max_tokens   -> generationConfig.{temperature,maxOutputTokens}
  *   choices[0].message.content <- candidates[0].content.parts[].text
  *
- * Cost note: Gemini bills thinking tokens at the output rate. gemini-2.5-flash
- * thinks by default, so thinkingConfig.thinkingBudget=0 is sent for the models
- * that accept it. The 3.x lite models do not think and reject the parameter, so
- * it is only sent where it is known to work.
- *
- * Verified against the live API on 2026-08-14:
- *   gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-latest  0 thinking tokens
- *   gemini-2.5-flash        14 thinking tokens by default, 0 with thinkingBudget=0
- *   gemini-2.5-flash-lite   404, retired for new users
+ * All supported historical selections use the cheapest standard text model
+ * in konvo_runtime_model(). There is no automatic upgrade on failure.
+ * Gemini 2.5 Flash-Lite does not think by default. Any reported thinking is
+ * still charged at the output rate.
  */
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/konvo_runtime.php';
+require_once __DIR__ . '/konvo_soul_helper.php';
+
 if (!defined('KONVO_LLM_API_KEY')) {
-    $k = trim((string)getenv('GEMINI_API_KEY'));
-    if ($k === '') $k = trim((string)getenv('GOOGLE_API_KEY'));
+    konvo_runtime_model();
+    $k = function_exists('kirupa_openai_setting') ? trim(kirupa_openai_setting('OPENAI_API_KEY'))
+        : trim((string)getenv('GEMINI_API_KEY'));
+    if ($k === '' && !function_exists('kirupa_openai_setting')) $k = trim((string)getenv('GOOGLE_API_KEY'));
     define('KONVO_LLM_API_KEY', $k);
 }
 // Back-compat: workers guard on this constant before doing any work.
 if (!defined('KONVO_ANTHROPIC_API_KEY')) {
     define('KONVO_ANTHROPIC_API_KEY', KONVO_LLM_API_KEY);
 }
+// Every call is written to the AI spending ledger shown on /dashboard/chat.htm#ai.
+if (is_file(__DIR__ . '/kirupabot/ai_usage.php')) {
+    require_once __DIR__ . '/kirupabot/ai_usage.php';
+}
+
+if (!function_exists('konvo_llm_record_usage')) {
+    /** Optional payload keys kirupa_usage_source / kirupa_usage_label name the caller; otherwise the entry script does. */
+    function konvo_llm_record_usage(array $payload, string $model, bool $ok, int $status, array $usage, float $startedAt): void
+    {
+        if (!function_exists('kirupa_ai_usage_record')) {
+            return;
+        }
+        kirupa_ai_usage_record(array(
+            'source' => (string)($payload['kirupa_usage_source'] ?? ''),
+            'label' => (string)($payload['kirupa_usage_label'] ?? ''),
+            'provider' => 'gemini',
+            'model' => $model,
+            'ok' => $ok,
+            'http_status' => $status,
+            'input_tokens' => (int)($usage['promptTokenCount'] ?? 0),
+            'output_tokens' => (int)($usage['candidatesTokenCount'] ?? 0),
+            'thinking_tokens' => (int)($usage['thoughtsTokenCount'] ?? 0),
+            'cached_tokens' => (int)($usage['cachedContentTokenCount'] ?? 0),
+            'duration_ms' => (int)round((microtime(true) - $startedAt) * 1000),
+        ));
+    }
+}
+
 if (!defined('KONVO_LLM_BASE')) {
     define('KONVO_LLM_BASE', 'https://generativelanguage.googleapis.com/v1beta/models/');
 }
@@ -47,22 +76,25 @@ if (!function_exists('konvo_llm_map_model')) {
     function konvo_llm_map_model(string $model): string
     {
         $m = trim($model);
-        // Anything left over from the OpenAI or Claude periods lands on the
-        // equivalent Gemini tier rather than 404ing.
+        // Preserve legacy callers without letting old literals or environment
+        // settings bypass the owner's cheapest-model requirement.
         switch ($m) {
+            case '':
+            case 'gpt-5-nano':
+            case 'gemini-2.5-flash-lite':
+            case 'gemini-2.5-flash':
+            case 'gemini-3.1-flash-lite':
+            case 'gemini-3.8-flash':
             case 'gpt-5.4-nano':
             case 'claude-haiku-4-5':
-                return 'gemini-3.1-flash-lite';
             case 'gpt-5.4-mini':
             case 'gpt-5.2':
             case 'claude-sonnet-5':
-                return 'gemini-2.5-flash';
             case 'gpt-5.4':
             case 'claude-opus-5':
             case 'claude-fable-5':
-                return 'gemini-2.5-flash';
+                return konvo_runtime_model();
         }
-        if ($m === '') return 'gemini-2.5-flash';
         return $m;
     }
 }
@@ -71,60 +103,36 @@ if (!function_exists('konvo_llm_map_model')) {
 if (!function_exists('konvo_llm_supports_thinking_budget')) {
     function konvo_llm_supports_thinking_budget(string $model): bool
     {
-        return (bool)preg_match('/^gemini-2\.5-(flash|pro)/i', trim($model));
-    }
-}
-
-/**
- * Records the outcome of the most recent API call so workers can tell an
- * unavailable API apart from a merely unusable answer, and skip posting rather
- * than falling back to canned content. Callers guard on these with
- * function_exists(), so if they go missing the canned fallbacks silently
- * come back. Keep them when swapping providers.
- */
-if (!function_exists('konvo_anthropic_last_failure')) {
-    function konvo_anthropic_last_failure(?array $set = null): array
-    {
-        static $last = array('failed' => false, 'status' => 0, 'error' => '');
-        if ($set !== null) $last = $set;
-        return $last;
-    }
-}
-
-if (!function_exists('konvo_anthropic_unavailable')) {
-    function konvo_anthropic_unavailable(): bool
-    {
-        $f = konvo_anthropic_last_failure();
-        if (empty($f['failed'])) return false;
-        $status = (int)($f['status'] ?? 0);
-        // 0: network/curl failure or missing key. 401/403: auth or disabled
-        // project. 404: model retired. 429: quota. 5xx: outage.
-        if ($status === 0 || $status === 401 || $status === 403 || $status === 404 || $status === 429 || $status >= 500) return true;
-        $err = strtolower((string)($f['error'] ?? ''));
-        // Gemini reports a bad key as a 400 with "API key not valid".
-        foreach (array('api key', 'disabled', 'credit', 'quota', 'billing', 'suspend', 'rate limit', 'resource_exhausted', 'permission') as $needle) {
-            if (strpos($err, $needle) !== false) return true;
+        $m = strtolower(trim($model));
+        // Lite variants are inconsistent -- 3.1-flash-lite accepts the parameter
+        // while 3.5-flash-lite and flash-lite-latest reject it with a 400 -- and
+        // none of them think by default, so none of them need it. Image and TTS
+        // variants are not chat models.
+        if (strpos($m, '-lite') !== false || strpos($m, '-image') !== false || strpos($m, '-tts') !== false) {
+            return false;
         }
-        return false;
+        // 3.x flash/pro DO think by default and bill it at the output rate, which
+        // also silently eats maxOutputTokens and returns an empty candidate.
+        return (bool)preg_match('/^gemini-(3\.\d+|3|2\.5)-(flash|pro)/', $m);
     }
 }
 
-if (!function_exists('konvo_llm_chat_json')) {
-    function konvo_llm_chat_json(array $payload, int $timeoutSeconds = 60): array
+if (!function_exists('konvo_llm_chat_unmetered')) {
+    function konvo_llm_chat_unmetered(array $payload, int $timeoutSeconds = 60): array
     {
-        $res = konvo_llm_chat_json_once($payload, $timeoutSeconds);
-        konvo_anthropic_last_failure(array(
-            'failed' => empty($res['ok']),
-            'status' => (int)($res['status'] ?? 0),
-            'error' => empty($res['ok']) ? (string)($res['error'] ?? '') : '',
-        ));
-        return $res;
-    }
-}
-
-if (!function_exists('konvo_llm_chat_json_once')) {
-    function konvo_llm_chat_json_once(array $payload, int $timeoutSeconds = 60): array
-    {
+        if (function_exists('kirupa_openai_request')) {
+            $result = kirupa_openai_request($payload, $timeoutSeconds);
+            $usage = $result['body']['usage'] ?? null;
+            if (is_array($usage)) {
+                // OpenAI completion_tokens already includes reasoning tokens.
+                $result['usage'] = [
+                    'promptTokenCount' => $usage['prompt_tokens'] ?? null,
+                    'candidatesTokenCount' => $usage['completion_tokens'] ?? null,
+                    'totalTokenCount' => $usage['total_tokens'] ?? null,
+                ];
+            }
+            return $result;
+        }
         if (KONVO_LLM_API_KEY === '') {
             return array('ok' => false, 'error' => 'GEMINI_API_KEY missing.');
         }
@@ -154,7 +162,7 @@ if (!function_exists('konvo_llm_chat_json_once')) {
             );
         }
         if ($contents === array()) {
-            return array('ok' => false, 'error' => 'No user/assistant messages to send.', 'status' => 400);
+            return array('ok' => false, 'error' => 'No user/assistant messages to send.');
         }
 
         $budget = (int)($payload['max_tokens'] ?? ($payload['max_completion_tokens'] ?? 2048));
@@ -163,6 +171,14 @@ if (!function_exists('konvo_llm_chat_json_once')) {
         $genCfg = array('maxOutputTokens' => $budget);
         if (isset($payload['temperature'])) {
             $genCfg['temperature'] = (float)$payload['temperature'];
+        }
+        if (($payload['response_format']['type'] ?? '') === 'json_object') {
+            $genCfg['responseMimeType'] = 'application/json';
+        } elseif (($payload['response_format']['type'] ?? '') === 'json_schema') {
+            $schema = $payload['response_format']['json_schema']['schema'] ?? null;
+            if (!is_array($schema)) return ['ok' => false, 'status' => 400, 'error' => 'Missing structured response schema.'];
+            $genCfg['responseMimeType'] = 'application/json';
+            $genCfg['responseJsonSchema'] = $schema;
         }
         // Thinking is billed at the output rate, and nothing here needs it.
         if (konvo_llm_supports_thinking_budget($model)) {
@@ -174,12 +190,21 @@ if (!function_exists('konvo_llm_chat_json_once')) {
             $body['systemInstruction'] = array('parts' => array(array('text' => $system)));
         }
 
+        $startedAt = microtime(true);
+        $retryAfter = 0;
         $ch = curl_init(KONVO_LLM_BASE . rawurlencode($model) . ':generateContent');
         curl_setopt_array($ch, array(
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => $timeoutSeconds,
             CURLOPT_CONNECTTIMEOUT => 12,
+            CURLOPT_HEADERFUNCTION => static function ($ch, $line) use (&$retryAfter) {
+                if (stripos($line, 'Retry-After:') === 0) {
+                    $value = trim(substr($line, strlen('Retry-After:')));
+                    $retryAfter = ctype_digit($value) ? (int)$value : max(0, (strtotime($value) ?: time()) - time());
+                }
+                return strlen($line);
+            },
             CURLOPT_HTTPHEADER => array(
                 'Content-Type: application/json',
                 'x-goog-api-key: ' . KONVO_LLM_API_KEY,
@@ -189,18 +214,26 @@ if (!function_exists('konvo_llm_chat_json_once')) {
         $raw = curl_exec($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $err = curl_error($ch);
+        unset($ch);
 
         if ($raw === false || $err !== '') {
+            konvo_llm_record_usage($payload, $model, false, $status, array(), $startedAt);
             return array('ok' => false, 'error' => ($err !== '' ? $err : 'LLM request failed.'), 'status' => $status);
         }
 
         $decoded = json_decode((string)$raw, true);
+        // Failed and empty responses still cost money when the API reports tokens for them.
+        $usage = is_array($decoded) && isset($decoded['usageMetadata']) && is_array($decoded['usageMetadata'])
+            ? $decoded['usageMetadata']
+            : array();
         if (!is_array($decoded)) {
+            konvo_llm_record_usage($payload, $model, false, $status, array(), $startedAt);
             return array('ok' => false, 'error' => 'LLM JSON decode failed.', 'raw' => substr((string)$raw, 0, 300), 'status' => $status);
         }
         if ($status < 200 || $status >= 300) {
+            konvo_llm_record_usage($payload, $model, false, $status, $usage, $startedAt);
             $msg = isset($decoded['error']['message']) ? (string)$decoded['error']['message'] : ('LLM returned status ' . $status);
-            return array('ok' => false, 'error' => $msg, 'body' => $decoded, 'status' => $status);
+            return array('ok' => false, 'error' => $msg, 'body' => $decoded, 'status' => $status, 'retry_after' => $retryAfter);
         }
 
         $cand = isset($decoded['candidates'][0]) && is_array($decoded['candidates'][0])
@@ -208,30 +241,30 @@ if (!function_exists('konvo_llm_chat_json_once')) {
             : array();
         $text = '';
         foreach ((array)($cand['content']['parts'] ?? array()) as $part) {
-            if (is_array($part) && isset($part['text'])) $text .= (string)$part['text'];
+            if (is_array($part) && isset($part['text']) && empty($part['thought'])) $text .= (string)$part['text'];
         }
         $finish = (string)($cand['finishReason'] ?? '');
 
-        if (trim($text) === '') {
+        if (trim($text) === '' || $finish !== 'STOP') {
             // Safety block, recitation block, or the budget was exhausted.
             // Surface as a failure so the caller retries rather than posting
             // an empty body.
+            konvo_llm_record_usage($payload, $model, false, $status, $usage, $startedAt);
             $why = $finish !== '' ? $finish : 'unknown';
             if (isset($decoded['promptFeedback']['blockReason'])) {
                 $why = 'prompt blocked: ' . (string)$decoded['promptFeedback']['blockReason'];
             }
             return array(
                 'ok' => false,
-                'error' => 'LLM returned empty content (' . $why . ').',
+                'error' => 'LLM returned empty or incomplete content (' . $why . ').',
                 'status' => $status,
                 'body' => $decoded,
             );
         }
 
+        konvo_llm_record_usage($payload, $model, true, $status, $usage, $startedAt);
+
         // Re-shape into what every call site expects.
-        $usage = isset($decoded['usageMetadata']) && is_array($decoded['usageMetadata'])
-            ? $decoded['usageMetadata']
-            : array();
         $compat = array(
             'choices' => array(
                 array(
@@ -247,7 +280,94 @@ if (!function_exists('konvo_llm_chat_json_once')) {
                 'thinking_tokens' => (int)($usage['thoughtsTokenCount'] ?? 0),
             ),
         );
-        return array('ok' => true, 'body' => $compat, 'status' => $status);
+        return array('ok' => true, 'body' => $compat, 'usage' => $usage, 'status' => $status);
+    }
+}
+
+function konvo_llm_chat_json_once(array $payload, int $timeoutSeconds = 60): array
+{
+    $reservation = null;
+    try {
+        $cfg = konvo_runtime_config();
+        if (empty($payload['messages']) || !is_array($payload['messages'])) {
+            return ['ok' => false, 'status' => 400, 'error' => 'Nonempty messages are required.'];
+        }
+        $payload['model'] = konvo_llm_map_model((string)($payload['model'] ?? ''));
+        $payload['max_tokens'] = min((int)$cfg['max_output_tokens'],
+            max(1, (int)($payload['max_tokens'] ?? $payload['max_completion_tokens'] ?? 1024)));
+        // Shared identity rules ride on every call, once. Drafters that already put them in
+        // their own system prompt are not given a second copy.
+        $trust = konvo_community_trust_prompt();
+        $carried = false;
+        foreach ($payload['messages'] as $m) $carried = $carried || str_contains((string)($m['content'] ?? ''), $trust);
+        array_unshift($payload['messages'], ['role' => 'system',
+            'content' => ($carried ? '' : $trust . "\n\n") . konvo_soul_pronoun_prompt()]);
+        $encoded = json_encode($payload, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+        if (strlen($encoded) > (int)$cfg['max_input_bytes']) {
+            return ['ok' => false, 'status' => 413, 'error' => 'Prompt exceeds the configured input budget.'];
+        }
+        if (KONVO_LLM_API_KEY === '') return ['ok' => false, 'status' => 0, 'error' => 'Configured model API key missing.'];
+        $inputBound = strlen($encoded) + 1024;
+        if (function_exists('kirupa_openai_body')) {
+            $body = kirupa_openai_body($payload);
+            if ($body['model'] !== $payload['model'] || $body['max_completion_tokens'] > (int)$cfg['max_output_tokens']) {
+                return ['ok' => false, 'status' => 403, 'error' => 'Provider configuration exceeds forum model or token limits.'];
+            }
+            $payload['max_tokens'] = $body['max_completion_tokens'];
+            $inputBound = strlen(json_encode($body, JSON_THROW_ON_ERROR)) + 1024 + 128 * count($body['messages']);
+        }
+        // UTF-8 bytes plus protocol overhead is deliberately more conservative than chars/4.
+        $reservation = konvo_budget_reserve($payload['model'], $inputBound, $payload['max_tokens']);
+        if (empty($reservation['ok'])) return $reservation;
+        $result = konvo_llm_chat_unmetered($payload, $timeoutSeconds);
+        $usage = $result['usage'] ?? $result['body']['usageMetadata'] ?? null;
+        konvo_budget_settle($reservation['id'], ['usage' => $usage, 'status' => $result['status'] ?? 0, 'ok' => !empty($result['ok']),
+            'error' => $result['error'] ?? '', 'retry_after' => $result['retry_after'] ?? 0]);
+        return $result;
+    } catch (Throwable $e) {
+        // Keep a reservation on uncertain failures. Failing open can spend the whole balance.
+        error_log('Konvo LLM stopped: ' . $e->getMessage());
+        return ['ok' => false, 'status' => 503, 'error' => $e->getMessage()];
+    }
+}
+
+function konvo_llm_chat_json(array $payload, int $timeoutSeconds = 60): array
+{
+    $result = konvo_llm_chat_json_once($payload, $timeoutSeconds);
+    $state = konvo_llm_failure_state();
+    konvo_llm_failure_state([
+        'failure' => !empty($result['ok']) ? $state['failure']
+            : ['error' => (string)($result['error'] ?? ''), 'status' => (int)($result['status'] ?? 0)],
+        'last_ok' => !empty($result['ok']),
+    ]);
+    return $result;
+}
+
+if (!function_exists('konvo_anthropic_last_failure')) {
+    // Remembers the most recent failed LLM call (and whether the last call
+    // succeeded) so workers can skip posting instead of falling back to canned text.
+    function konvo_llm_failure_state(?array $set = null): array
+    {
+        static $state = array('failure' => array(), 'last_ok' => true);
+        if ($set !== null) {
+            $state = $set;
+        }
+        return $state;
+    }
+
+    function konvo_anthropic_last_failure(): array
+    {
+        $st = konvo_llm_failure_state();
+        return (array)$st['failure'];
+    }
+
+    function konvo_anthropic_unavailable(): bool
+    {
+        if (KONVO_LLM_API_KEY === '') {
+            return true;
+        }
+        $st = konvo_llm_failure_state();
+        return !$st['last_ok'];
     }
 }
 

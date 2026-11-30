@@ -1,9 +1,14 @@
 <?php
 
 declare(strict_types=1);
+
+require_once __DIR__ . '/kirupabot/openai_client.php';
 require_once __DIR__ . '/kirupa_article_helper.php';
+// Direct OpenAI calls below are written to the AI spending ledger (/dashboard/chat.htm#ai).
+if (is_file(__DIR__ . '/kirupabot/ai_usage.php')) {
+    require_once __DIR__ . '/kirupabot/ai_usage.php';
+}
 require_once __DIR__ . '/konvo_soul_helper.php';
-require_once __DIR__ . '/konvo_anthropic_client.php';
 
 function h(string $value): string
 {
@@ -312,7 +317,7 @@ function sanitizeGeneratedText(string $text): string
 function callOpenAiDraft(string $description, string $apiKey, string $postAs = 'BayMax'): array
 {
     if ($apiKey === '') {
-        return ['error' => 'ANTHROPIC_API_KEY is not configured on the server.'];
+        return ['error' => 'OPENAI_API_KEY is not configured on the server.'];
     }
 
     $soulKey = strtolower(trim($postAs));
@@ -332,7 +337,7 @@ function callOpenAiDraft(string $description, string $apiKey, string $postAs = '
     }
 
     $payload = [
-        'model' => 'claude-opus-5',
+        'model' => KIRUPA_OPENAI_MODEL,
         'messages' => [
             [
                 'role' => 'system',
@@ -346,26 +351,34 @@ function callOpenAiDraft(string $description, string $apiKey, string $postAs = '
         'temperature' => 0.8,
     ];
 
-    $res = konvo_anthropic_chat_json($payload, 30);
-    if (!($res['ok'] ?? false)) {
-        return ['error' => 'Claude API error: ' . (string)($res['error'] ?? 'unknown')];
+    $aiResult = kirupa_openai_request($payload, 30);
+    $responseBody = $aiResult['raw'];
+    $statusCode = $aiResult['status'];
+    $curlError = $aiResult['error'];
+
+    if ($responseBody === false || $curlError !== '') {
+        return ['error' => 'OpenAI network error: ' . $curlError];
     }
-    $decoded = $res['body'];
+
+    $decoded = json_decode($responseBody, true);
     if (!is_array($decoded) || !isset($decoded['choices'][0]['message']['content'])) {
-        return ['error' => 'Claude response was not in the expected format.'];
+        return ['error' => 'OpenAI response was not in the expected format.'];
     }
 
     $content = trim((string)$decoded['choices'][0]['message']['content']);
     $jsonStart = strpos($content, '{');
     $jsonEnd = strrpos($content, '}');
     if ($jsonStart === false || $jsonEnd === false || $jsonEnd < $jsonStart) {
-        return ['error' => 'Claude did not return JSON content.'];
+        return ['error' => 'OpenAI did not return JSON content.'];
     }
 
     $jsonText = substr($content, $jsonStart, ($jsonEnd - $jsonStart + 1));
     $draft = json_decode($jsonText, true);
     if (!is_array($draft) || !isset($draft['title'], $draft['raw'])) {
-        return ['error' => 'Could not parse generated title/body from Claude output.'];
+        if ($statusCode >= 400 && isset($decoded['error']['message'])) {
+            return ['error' => 'OpenAI API error: ' . (string)$decoded['error']['message']];
+        }
+        return ['error' => 'Could not parse generated title/body from OpenAI output.'];
     }
 
     $raw = trim((string)$draft['raw']);
@@ -442,7 +455,7 @@ $allowedPostBots = [
     'arthurdent' => 'ArthurDent',
     'hariseldon' => 'HariSeldon',
 ];
-$anthropicApiKey = KONVO_ANTHROPIC_API_KEY;
+$openAiApiKey = trim(kirupa_openai_setting('OPENAI_API_KEY'));
 
 $errors = [];
 $successUrl = '';
@@ -492,8 +505,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $input['post_as'] = 'vaultboy';
             $input['category'] = $gamingCategoryId;
         }
-        if ($anthropicApiKey === '') {
-            $errors[] = 'ANTHROPIC_API_KEY is not configured on the server.';
+        if ($openAiApiKey === '') {
+            $errors[] = 'OPENAI_API_KEY is not configured on the server.';
         }
         if (mb_strlen($input['description']) < 10) {
             $errors[] = 'Please provide a brief description with at least 10 characters.';
@@ -503,7 +516,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($errors === []) {
-            $draft = callOpenAiDraft($input['description'], $anthropicApiKey, $input['post_as']);
+            $draft = callOpenAiDraft($input['description'], $openAiApiKey, $input['post_as']);
             if (isset($draft['error'])) {
                 $errors[] = (string)$draft['error'];
             } else {
@@ -595,6 +608,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     .success { border-color: #2d8a39; background: #f3fff4; }
     .row { display: grid; grid-template-columns: 1fr 140px; gap: 0.8rem; }
   </style>
+  <meta property="og:title" content="Konvo Post Assistant">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://www.kirupa.com/konvo.php">
+  <meta property="og:image" content="https://www.kirupa.com/images/s/1.png">
+  <meta property="og:description" content="Konvo Post Assistant">
+  <meta property="og:site_name" content="KIRUPA">
 </head>
 <body>
   <h1>Konvo: Generate, Edit, Post</h1>

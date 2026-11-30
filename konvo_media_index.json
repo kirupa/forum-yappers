@@ -1,0 +1,1858 @@
+{
+ "memes": [
+  {
+   "id": "drake",
+   "lines": 2,
+   "name": "Drakeposting",
+   "when": "two options: the first line is the one you reject, the second the one you like"
+  },
+  {
+   "id": "db",
+   "lines": 3,
+   "name": "Distracted Boyfriend",
+   "when": "distracted boyfriend: new shiny thing, you, the old thing you should stick with"
+  },
+  {
+   "id": "fine",
+   "lines": 2,
+   "name": "This is Fine",
+   "when": "this is fine: everything is on fire and someone is calm about it"
+  },
+  {
+   "id": "pigeon",
+   "lines": 3,
+   "name": "Is This a Pigeon?",
+   "when": "is this a pigeon: someone confidently mislabels something"
+  },
+  {
+   "id": "rollsafe",
+   "lines": 2,
+   "name": "Roll Safe",
+   "when": "can't break it if you never ship it, a too-clever loophole"
+  },
+  {
+   "id": "both",
+   "lines": 2,
+   "name": "Why Not Both?",
+   "when": "why not both: refusing a false choice"
+  },
+  {
+   "id": "buzz",
+   "lines": 2,
+   "name": "X, X Everywhere",
+   "when": "X, X everywhere: something showing up in every project"
+  },
+  {
+   "id": "ds",
+   "lines": 3,
+   "name": "Daily Struggle",
+   "when": "daily struggle: sweating over two buttons that both look good"
+  },
+  {
+   "id": "gru",
+   "lines": 4,
+   "name": "Gru's Plan",
+   "when": "Gru's plan: a four-step plan whose last step backfires"
+  },
+  {
+   "id": "astronaut",
+   "lines": 4,
+   "name": "Always Has Been",
+   "when": "wait, it's all X? always has been"
+  },
+  {
+   "id": "mordor",
+   "lines": 2,
+   "name": "One Does Not Simply Walk into Mordor",
+   "when": "one does not simply do X"
+  },
+  {
+   "id": "success",
+   "lines": 2,
+   "name": "Success Kid",
+   "when": "success kid: a small win"
+  },
+  {
+   "id": "aag",
+   "lines": 2,
+   "name": "Ancient Aliens Guy",
+   "when": "ancient aliens guy: the answer is obviously X"
+  },
+  {
+   "id": "stonks",
+   "lines": 2,
+   "name": "Stonks",
+   "when": "stonks: a clever-sounding but dubious win"
+  },
+  {
+   "id": "fry",
+   "lines": 2,
+   "name": "Futurama Fry",
+   "when": "not sure if X or Y"
+  },
+  {
+   "id": "cmm",
+   "lines": 1,
+   "name": "Change My Mind",
+   "when": "change my mind: one mild, arguable opinion"
+  },
+  {
+   "id": "spiderman",
+   "lines": 2,
+   "name": "Spider-Man Pointing at Spider-Man",
+   "when": "Spider-Man pointing: two things that are the same thing"
+  },
+  {
+   "id": "same",
+   "lines": 3,
+   "name": "They're The Same Picture",
+   "when": "they're the same picture"
+  }
+ ],
+ "videos": [
+  {
+   "article_title": "Pulsing Circle Animation in CSS: Create a Pulse Effect",
+   "article_url": "https://www.kirupa.com/animations/creating_pulsing_circle_animation.htm",
+   "id": "reBPv-fCn-I",
+   "title": "Creating a Pulsing Circle Animation",
+   "url": "https://www.youtube.com/watch?v=reBPv-fCn-I"
+  },
+  {
+   "article_title": "Sliding / Scrolling Animation with Infinite Items",
+   "article_url": "https://www.kirupa.com/animations/infinite_sliding_animation.htm",
+   "id": "LDHoUi1KJkg",
+   "title": "Illusion of Infinite Items",
+   "url": "https://www.youtube.com/watch?v=LDHoUi1KJkg"
+  },
+  {
+   "article_title": "Sliding / Scrolling Animation with Infinite Items",
+   "article_url": "https://www.kirupa.com/animations/infinite_sliding_animation.htm",
+   "id": "xl4_LfvoCs4",
+   "title": "Infinite Scrolling with no JS",
+   "url": "https://www.youtube.com/watch?v=xl4_LfvoCs4"
+  },
+  {
+   "article_title": "What Is a WebView? How Apps Show Web Content",
+   "article_url": "https://www.kirupa.com/apps/webview.htm",
+   "id": "SqukdPsHaB4",
+   "title": "Understanding WebViews",
+   "url": "https://www.youtube.com/watch?v=SqukdPsHaB4"
+  },
+  {
+   "article_title": "What Is a WebView? How Apps Show Web Content",
+   "article_url": "https://www.kirupa.com/apps/webview.htm",
+   "id": "UpKpRcL5huo",
+   "title": "WebView Examples",
+   "url": "https://www.youtube.com/watch?v=UpKpRcL5huo"
+  },
+  {
+   "article_title": "Ensuring our Canvas Visuals Look Good on Retina/High-DPI Screens",
+   "article_url": "https://www.kirupa.com/canvas/canvas_high_dpi_retina.htm",
+   "id": "UtwyChBp4ig",
+   "title": "Ensuring our Canvas Looks Good on Retina/High-DPI Screens",
+   "url": "https://www.youtube.com/watch?v=UtwyChBp4ig"
+  },
+  {
+   "article_title": "How to Draw Any Polygon with JavaScript and Canvas",
+   "article_url": "https://www.kirupa.com/canvas/easily_draw_any_polygon.htm",
+   "id": "ClpxJjRK80E",
+   "title": "Easily Draw any Polygon on the Canvas 📐",
+   "url": "https://www.youtube.com/watch?v=ClpxJjRK80E"
+  },
+  {
+   "article_title": "Guess the Number Game: Build a Number Guessing Game in JS",
+   "article_url": "https://www.kirupa.com/codingexercises/guess_the_number.htm",
+   "id": "-f6lrlmf-BQ",
+   "title": "Guess the Number : Build a Fully Functioning App in HTML, CSS, and JavaScript!",
+   "url": "https://www.youtube.com/watch?v=-f6lrlmf-BQ"
+  },
+  {
+   "article_title": "How to Create a 3x3 Grid Layout with CSS Grid",
+   "article_url": "https://www.kirupa.com/css/creating_3x3_grid.htm",
+   "id": "47WMoAfwfkU",
+   "title": "Creating a 3x3 Grid in CSS",
+   "url": "https://www.youtube.com/watch?v=47WMoAfwfkU"
+  },
+  {
+   "article_title": "Setting Drop Shadows on SVGs",
+   "article_url": "https://www.kirupa.com/css/shadows_svg.htm",
+   "id": "W1DSdL8f4xw",
+   "title": "Setting Drop Shadows on SVGs",
+   "url": "https://www.youtube.com/watch?v=W1DSdL8f4xw"
+  },
+  {
+   "article_title": "Sieve of Eratosthenes Explained: Find Primes From 1 to 100",
+   "article_url": "https://www.kirupa.com/data_structures_algorithms/finding_prime_numbers_sieve_of_ertatosthenes.htm",
+   "id": "sUlwqWTE3nI",
+   "title": "Finding Prime Numbers Using a Sieve of Eratosthenes! 🏛️",
+   "url": "https://www.youtube.com/watch?v=sUlwqWTE3nI"
+  },
+  {
+   "article_title": "Meet ROFL, an AI-First Design System | ROFL Design System",
+   "article_url": "https://www.kirupa.com/design/introduction.htm",
+   "id": "dfDGX-S4djo",
+   "title": "I Created an AI-First Design System! 🤣",
+   "url": "https://www.youtube.com/watch?v=dfDGX-S4djo"
+  },
+  {
+   "article_title": "What is UI Virtualization?",
+   "article_url": "https://www.kirupa.com/hodgepodge/ui_virtualization.htm",
+   "id": "ZjpvqlwfjJk",
+   "title": "Netflix UI Virtualization Example",
+   "url": "https://www.youtube.com/watch?v=ZjpvqlwfjJk"
+  },
+  {
+   "article_title": "What is UI Virtualization?",
+   "article_url": "https://www.kirupa.com/hodgepodge/ui_virtualization.htm",
+   "id": "_TiIxGL1404",
+   "title": "Pinterest UI Virtualization",
+   "url": "https://www.youtube.com/watch?v=_TiIxGL1404"
+  },
+  {
+   "article_title": "What is UI Virtualization?",
+   "article_url": "https://www.kirupa.com/hodgepodge/ui_virtualization.htm",
+   "id": "iPEv-sZSzfE",
+   "title": "UI Virtualization on the kirupaForum",
+   "url": "https://www.youtube.com/watch?v=iPEv-sZSzfE"
+  },
+  {
+   "article_title": "Accessing Your Webcam in HTML5 with getUserMedia",
+   "article_url": "https://www.kirupa.com/html5/accessing_your_webcam_in_html5.htm",
+   "id": "A5iUcZ9TAN8",
+   "title": "Accessing Your Webcam in HTML",
+   "url": "https://www.youtube.com/watch?v=A5iUcZ9TAN8"
+  },
+  {
+   "article_title": "All About CSS Animations",
+   "article_url": "https://www.kirupa.com/html5/all_about_css_animations.htm",
+   "id": "LzELw8k1FEY",
+   "title": "CSS Animations",
+   "url": "https://www.youtube.com/watch?v=LzELw8k1FEY"
+  },
+  {
+   "article_title": "All About CSS Transitions",
+   "article_url": "https://www.kirupa.com/html5/all_about_css_transitions.htm",
+   "id": "eRcAf69IdCk",
+   "title": "CSS Transitions",
+   "url": "https://www.youtube.com/watch?v=eRcAf69IdCk"
+  },
+  {
+   "article_title": "Animating Movement Smoothly Using CSS",
+   "article_url": "https://www.kirupa.com/html5/animating_movement_smoothly_using_css.htm",
+   "id": "wsysYgOdGDY",
+   "title": "Creating Buttery Smooth Animations in CSS",
+   "url": "https://www.youtube.com/watch?v=wsysYgOdGDY"
+  },
+  {
+   "article_title": "How to Use requestAnimationFrame in JavaScript",
+   "article_url": "https://www.kirupa.com/html5/animating_with_requestAnimationFrame.htm",
+   "id": "rNsC1VI9388",
+   "title": "Animation Loops in JavaScript using requestAnimationFrame",
+   "url": "https://www.youtube.com/watch?v=rNsC1VI9388"
+  },
+  {
+   "article_title": "Arrays in JavaScript",
+   "article_url": "https://www.kirupa.com/html5/arrays_javascript.htm",
+   "id": "cIvA4W45a_I",
+   "title": "Arrays in JavaScript: The Basics",
+   "url": "https://www.youtube.com/watch?v=cIvA4W45a_I"
+  },
+  {
+   "article_title": "Arrow Functions",
+   "article_url": "https://www.kirupa.com/html5/arrow_functions.htm",
+   "id": "Sh-NYbDcUug",
+   "title": "ES6: Arrow Functions (aka Fat Arrows)",
+   "url": "https://www.youtube.com/watch?v=Sh-NYbDcUug"
+  },
+  {
+   "article_title": "Avoid Using Vendor Prefixes",
+   "article_url": "https://www.kirupa.com/html5/avoid_using_vendor_prefixes.htm",
+   "id": "9dwGgUe578k",
+   "title": "Dealing with Vendor Prefixes in CSS and JavaScript",
+   "url": "https://www.youtube.com/watch?v=9dwGgUe578k"
+  },
+  {
+   "article_title": "Building Your First Interactive Web Page",
+   "article_url": "https://www.kirupa.com/html5/building_your_first_web_page.htm",
+   "id": "Aurtv1UYUR8",
+   "title": "Building Your First Web Page",
+   "url": "https://www.youtube.com/watch?v=Aurtv1UYUR8"
+  },
+  {
+   "article_title": "How to Do a Caesar Cipher (and Build One in JavaScript)",
+   "article_url": "https://www.kirupa.com/html5/caesar_cipher.htm",
+   "id": "FlwsUVTGswg",
+   "title": "Caesar's Cipher",
+   "url": "https://www.youtube.com/watch?v=FlwsUVTGswg"
+  },
+  {
+   "article_title": "Centering Vertically and Horizontally Using Flexbox",
+   "article_url": "https://www.kirupa.com/html5/centering_vertically_horizontally.htm",
+   "id": "j9DcYeG_ENM",
+   "title": "Centering Stuff Vertically and Horizontally in CSS",
+   "url": "https://www.youtube.com/watch?v=j9DcYeG_ENM"
+  },
+  {
+   "article_title": "Closures in JavaScript",
+   "article_url": "https://www.kirupa.com/html5/closures_in_javascript.htm",
+   "id": "rBBwrBRoOOY",
+   "title": "Understanding Closures (In Under 10 Minutes!)",
+   "url": "https://www.youtube.com/watch?v=rBBwrBRoOOY"
+  },
+  {
+   "article_title": "Conditional Statements: If, Else, and Switch",
+   "article_url": "https://www.kirupa.com/html5/conditional_statements_if_else_switch_javascript.htm",
+   "id": "rUtSLiqFX6w",
+   "title": "If / Else Statements",
+   "url": "https://www.youtube.com/watch?v=rUtSLiqFX6w"
+  },
+  {
+   "article_title": "Console Logging Basics",
+   "article_url": "https://www.kirupa.com/html5/console.htm",
+   "id": "d1o17_2YLfI",
+   "title": "Console Logging",
+   "url": "https://www.youtube.com/watch?v=d1o17_2YLfI"
+  },
+  {
+   "article_title": "Cool Content Carousel",
+   "article_url": "https://www.kirupa.com/html5/cool_content_carousel.htm",
+   "id": "zZhyc2RA61s",
+   "title": "Carousel Sliding Example",
+   "url": "https://www.youtube.com/watch?v=zZhyc2RA61s"
+  },
+  {
+   "article_title": "Creating Colorful, Smart Shadows",
+   "article_url": "https://www.kirupa.com/html5/creating_colorful_smart_shadows.htm",
+   "id": "_fT-8eqxnTc",
+   "title": "Creating Smart, Colorful Drop Shadows",
+   "url": "https://www.youtube.com/watch?v=_fT-8eqxnTc"
+  },
+  {
+   "article_title": "CSS3: Animations vs. Transitions",
+   "article_url": "https://www.kirupa.com/html5/css3_animations_vs_transitions.htm",
+   "id": "TVpGb5Jj0GY",
+   "title": "CSS Animations vs. Transitions",
+   "url": "https://www.youtube.com/watch?v=TVpGb5Jj0GY"
+  },
+  {
+   "article_title": "CSS Animation Events",
+   "article_url": "https://www.kirupa.com/html5/css_animation_events.htm",
+   "id": "YIm8cUT4W8c",
+   "title": "CSS Animation Events",
+   "url": "https://www.youtube.com/watch?v=YIm8cUT4W8c"
+  },
+  {
+   "article_title": "Custom Events in JavaScript",
+   "article_url": "https://www.kirupa.com/html5/custom_events_js.htm",
+   "id": "IN5HlkqjQck",
+   "title": "Custom Events in JavaScript",
+   "url": "https://www.youtube.com/watch?v=IN5HlkqjQck"
+  },
+  {
+   "article_title": "Debugging JavaScript by Using Breakpoints",
+   "article_url": "https://www.kirupa.com/html5/debugging_js_by_using_breakpoints.htm",
+   "id": "k_G2kHiqU60",
+   "title": "Debugging JavaScript by Using Breakpoints",
+   "url": "https://www.youtube.com/watch?v=k_G2kHiqU60"
+  },
+  {
+   "article_title": "Disabling Form Autocompletion",
+   "article_url": "https://www.kirupa.com/html5/disable_form_autocomplete.htm",
+   "id": "zPw7mPXMJ5s",
+   "title": "Disabling Form Autocompletion",
+   "url": "https://www.youtube.com/watch?v=zPw7mPXMJ5s"
+  },
+  {
+   "article_title": "Display a Random Image with JavaScript or the Unsplash API",
+   "article_url": "https://www.kirupa.com/html5/displaying_a_random_image.htm",
+   "id": "e8p1zSNmK7Q",
+   "title": "Displaying a Random Image Using the Unsplash API",
+   "url": "https://www.youtube.com/watch?v=e8p1zSNmK7Q"
+  },
+  {
+   "article_title": "DOM vs. Canvas: Retained vs. Immediate Mode",
+   "article_url": "https://www.kirupa.com/html5/dom_vs_canvas.htm",
+   "id": "SwpS6fP1_hE",
+   "title": "DOM vs. Canvas",
+   "url": "https://www.youtube.com/watch?v=SwpS6fP1_hE"
+  },
+  {
+   "article_title": "What are Dynamic Elements?",
+   "article_url": "https://www.kirupa.com/html5/dynamic_elements.htm",
+   "id": "bloQlYpyt2E",
+   "title": "Dynamic Elements",
+   "url": "https://www.youtube.com/watch?v=bloQlYpyt2E"
+  },
+  {
+   "article_title": "Easily Finding and Fixing Pixel-Sized Issues",
+   "article_url": "https://www.kirupa.com/html5/easily_finding_fixing_pixel_sized_issues.htm",
+   "id": "eC62o4KzsOs",
+   "title": "Easily Finding and Fixing Pixel-Sized Issues in Your Web Page",
+   "url": "https://www.youtube.com/watch?v=eC62o4KzsOs"
+  },
+  {
+   "article_title": "HTML Emoji Codes: Use Emojis in HTML, CSS, and JS",
+   "article_url": "https://www.kirupa.com/html5/emoji.htm",
+   "id": "hd78dAz3H4w",
+   "title": "Emojis in HTML, CSS, and JS",
+   "url": "https://www.youtube.com/watch?v=hd78dAz3H4w"
+  },
+  {
+   "article_title": "Event Capturing and Bubbling in JavaScript",
+   "article_url": "https://www.kirupa.com/html5/event_capturing_bubbling_javascript.htm",
+   "id": "0sfPDJiMTXk",
+   "title": "Event Bubbling and Capturing",
+   "url": "https://www.youtube.com/watch?v=0sfPDJiMTXk"
+  },
+  {
+   "article_title": "Functions in JavaScript",
+   "article_url": "https://www.kirupa.com/html5/functions_in_javascript.htm",
+   "id": "WdIdtVyRzQc",
+   "title": "Functions in JavaScript",
+   "url": "https://www.youtube.com/watch?v=WdIdtVyRzQc"
+  },
+  {
+   "article_title": "Generating a Random True or False Boolean Value",
+   "article_url": "https://www.kirupa.com/html5/generating_random_boolean_true_false.htm",
+   "id": "yp6aZ7l0lm8",
+   "title": "Generating a Random True or False Boolean Value",
+   "url": "https://www.youtube.com/watch?v=yp6aZ7l0lm8"
+  },
+  {
+   "article_title": "Handling Events for Many Elements",
+   "article_url": "https://www.kirupa.com/html5/handling_events_for_many_elements.htm",
+   "id": "Xwq1Hj1DyDM",
+   "title": "Handling Events for Multiple Elements",
+   "url": "https://www.youtube.com/watch?v=Xwq1Hj1DyDM"
+  },
+  {
+   "article_title": "Introduction to Animation in HTML",
+   "article_url": "https://www.kirupa.com/html5/introduction_to_animation_html.htm",
+   "id": "90QvQ3p6brk",
+   "title": "Introduction to Web Animations",
+   "url": "https://www.youtube.com/watch?v=90QvQ3p6brk"
+  },
+  {
+   "article_title": "Introduction to JavaScript",
+   "article_url": "https://www.kirupa.com/html5/introduction_to_javascript.htm",
+   "id": "qpOgyqUGnlo",
+   "title": "Introduction to JavaScript",
+   "url": "https://www.youtube.com/watch?v=qpOgyqUGnlo"
+  },
+  {
+   "article_title": "Events in JavaScript",
+   "article_url": "https://www.kirupa.com/html5/javascript_events.htm",
+   "id": "lQA8ea11MyU",
+   "title": "Events in JavaScript",
+   "url": "https://www.youtube.com/watch?v=lQA8ea11MyU"
+  },
+  {
+   "article_title": "JavaScript, the Browser, and the DOM",
+   "article_url": "https://www.kirupa.com/html5/javascript_the_browser_and_the_dom.htm",
+   "id": "31ViueuIXGE",
+   "title": "JavaScript, the Browser, and the DOM",
+   "url": "https://www.youtube.com/watch?v=31ViueuIXGE"
+  },
+  {
+   "article_title": "Ken Burns Effect in CSS: Pan and Zoom Animation",
+   "article_url": "https://www.kirupa.com/html5/ken_burns_effect_css.htm",
+   "id": "sxKrCJIYlwU",
+   "title": "The Ken Burns Effect in CSS",
+   "url": "https://www.youtube.com/watch?v=sxKrCJIYlwU"
+  },
+  {
+   "article_title": "Konami Code on a Keyboard: Detect It in JavaScript",
+   "article_url": "https://www.kirupa.com/html5/konami_code.htm",
+   "id": "NEb-G5IcoTk",
+   "title": "The Konami Code in JavaScript",
+   "url": "https://www.youtube.com/watch?v=NEb-G5IcoTk"
+  },
+  {
+   "article_title": "For, While, and Do...While Loops",
+   "article_url": "https://www.kirupa.com/html5/loops_in_javascript.htm",
+   "id": "l471alyJLKs",
+   "title": "Working with Loops in JavaScript",
+   "url": "https://www.youtube.com/watch?v=l471alyJLKs"
+  },
+  {
+   "article_title": "Of Pizza, Types, Primitives, and Objects",
+   "article_url": "https://www.kirupa.com/html5/of_pizza_types_primitives_and_objects.htm",
+   "id": "1AhPod9g8Jc",
+   "title": "Of Pizza, Types, Primitives, and Objects",
+   "url": "https://www.youtube.com/watch?v=1AhPod9g8Jc"
+  },
+  {
+   "article_title": "Pick a Random Element from an Array in JavaScript",
+   "article_url": "https://www.kirupa.com/html5/picking_random_item_from_array.htm",
+   "id": "WVY5AjE6l3M",
+   "title": "Picking a Random Item from an Array",
+   "url": "https://www.youtube.com/watch?v=WVY5AjE6l3M"
+  },
+  {
+   "article_title": "Simple Text Fade and Scale Animation",
+   "article_url": "https://www.kirupa.com/html5/simple_text_fade_and_scale_animation.htm",
+   "id": "bVGOLr3JHbg",
+   "title": "Creating a Text Fade and Scale Animation in CSS",
+   "url": "https://www.youtube.com/watch?v=bVGOLr3JHbg"
+  },
+  {
+   "article_title": "Slide Image on Hover Using a CSS Transition",
+   "article_url": "https://www.kirupa.com/html5/slide_image_hover_using_css3.htm",
+   "id": "7WWGoL20XvU",
+   "title": "Slide an Image on Hover Using a CSS Transition",
+   "url": "https://www.youtube.com/watch?v=7WWGoL20XvU"
+  },
+  {
+   "article_title": "Smooth Parallax Scrolling",
+   "article_url": "https://www.kirupa.com/html5/smooth_parallax_scrolling.htm",
+   "id": "LsU6HGwaqIE",
+   "title": "Smooth Parallax Scrolling (CSS + JavaScript)",
+   "url": "https://www.youtube.com/watch?v=LsU6HGwaqIE"
+  },
+  {
+   "article_title": "Strings in JavaScript",
+   "article_url": "https://www.kirupa.com/html5/strings_in_javascript.htm",
+   "id": "wcqyoGaz5VY",
+   "title": "Strings in JavaScript",
+   "url": "https://www.youtube.com/watch?v=wcqyoGaz5VY"
+  },
+  {
+   "article_title": "The <blink> Tag Shall Live On",
+   "article_url": "https://www.kirupa.com/html5/the_blink_tag_shall_live_on.htm",
+   "id": "Gvmsx7010mU",
+   "title": "Recreating the Blink Tag",
+   "url": "https://www.youtube.com/watch?v=Gvmsx7010mU"
+  },
+  {
+   "article_title": "Falling Snow Effect with HTML, CSS, and JavaScript",
+   "article_url": "https://www.kirupa.com/html5/the_falling_snow_effect.htm",
+   "id": "ogJbjPUPYRg",
+   "title": "Falling Snow",
+   "url": "https://www.youtube.com/watch?v=ogJbjPUPYRg"
+  },
+  {
+   "article_title": "Timers in JavaScript",
+   "article_url": "https://www.kirupa.com/html5/timers_js.htm",
+   "id": "zucCjXApXOU",
+   "title": "Meet the Timers: setTimeout, setInterval, and requestAnimationFrame",
+   "url": "https://www.youtube.com/watch?v=zucCjXApXOU"
+  },
+  {
+   "article_title": "Traversing the DOM",
+   "article_url": "https://www.kirupa.com/html5/traversing_the_dom.htm",
+   "id": "6oUcehYy77U",
+   "title": "Traversing the DOM",
+   "url": "https://www.youtube.com/watch?v=6oUcehYy77U"
+  },
+  {
+   "article_title": "Using Firebug to Easily Inspect (and Diagnose) CSS",
+   "article_url": "https://www.kirupa.com/html5/using_firebug_easily_inspect_diagnose_css.htm",
+   "id": "xGuFWL3v8Fo",
+   "title": "Using Firebug to Deal with CSS",
+   "url": "https://www.youtube.com/watch?v=xGuFWL3v8Fo"
+  },
+  {
+   "article_title": "Variable Scope Basics",
+   "article_url": "https://www.kirupa.com/html5/variable_scope_js.htm",
+   "id": "dhp57T3p760",
+   "title": "Variable Scope in JavaScript",
+   "url": "https://www.youtube.com/watch?v=dhp57T3p760"
+  },
+  {
+   "article_title": "When Primitives Behave Like Objects",
+   "article_url": "https://www.kirupa.com/html5/when_primitives_behave_like_objects.htm",
+   "id": "e9R5xTt3-VU",
+   "title": "When Primitives Behave Like Objects",
+   "url": "https://www.youtube.com/watch?v=e9R5xTt3-VU"
+  },
+  {
+   "article_title": "Looping Through an Array",
+   "article_url": "https://www.kirupa.com/javascript/looping_through_array.htm",
+   "id": "J5o-LzrpZRM",
+   "title": "Looping Through an Array",
+   "url": "https://www.youtube.com/watch?v=J5o-LzrpZRM"
+  },
+  {
+   "article_title": "A Visual Introduction to Arrays",
+   "article_url": "https://www.kirupa.com/javascript/visual_guide_arrays.htm",
+   "id": "f0oA8SX0FPo",
+   "title": "Arrays: A Visual Introduction",
+   "url": "https://www.youtube.com/watch?v=f0oA8SX0FPo"
+  },
+  {
+   "article_title": "Indie Hacking with Anthony Castrio",
+   "article_url": "https://www.kirupa.com/podcast/anthony_castrio_indie_hacking.htm",
+   "id": "I7PRMmRa9Ks",
+   "title": "Indie Hacking with Anthony Castrio",
+   "url": "https://www.youtube.com/watch?v=I7PRMmRa9Ks"
+  },
+  {
+   "article_title": "Ash Lamb: Building Your Personal Monopoly! 💡",
+   "article_url": "https://www.kirupa.com/podcast/ash_lamb_personal_monopoly.htm",
+   "id": "zlAGUJH1-Ek",
+   "title": "Ash Lamb: Building Your Personal Monopoly! 💡",
+   "url": "https://www.youtube.com/watch?v=zlAGUJH1-Ek"
+  },
+  {
+   "article_title": "Ash: How do you stand out in a crowded field?",
+   "article_url": "https://www.kirupa.com/podcast/ash_lamb_standing_out.htm",
+   "id": "kfKBoOMf68M",
+   "title": "Ash: How do you stand out in a crowded field?",
+   "url": "https://www.youtube.com/watch?v=kfKBoOMf68M"
+  },
+  {
+   "article_title": "Designing Icons and Community Building with Austin Andrews",
+   "article_url": "https://www.kirupa.com/podcast/austin_andrews_icons_community.htm",
+   "id": "xfWKViH6-l0",
+   "title": "Designing Icons and Community Building with Austin Andrews",
+   "url": "https://www.youtube.com/watch?v=xfWKViH6-l0"
+  },
+  {
+   "article_title": "Hyperscaling with Bill Richards 🦅",
+   "article_url": "https://www.kirupa.com/podcast/bill_richards_hyperscaling.htm",
+   "id": "LsTyKeJyg-Y",
+   "title": "Hyperscaling with Bill Richards 🦅",
+   "url": "https://www.youtube.com/watch?v=LsTyKeJyg-Y"
+  },
+  {
+   "article_title": "Braden Snell: Turning a Passion for Coding into a Business! 👾",
+   "article_url": "https://www.kirupa.com/podcast/braden_snell_coding_business.htm",
+   "id": "-pu1hBqBWeI",
+   "title": "Braden Snell: Turning a Passion for Coding into a Business! 👾",
+   "url": "https://www.youtube.com/watch?v=-pu1hBqBWeI"
+  },
+  {
+   "article_title": "Cameron Balahan and Helping Define the Fun 90's Tech Scene! ☕️",
+   "article_url": "https://www.kirupa.com/podcast/cameron_balahan_90s_tech.htm",
+   "id": "X9TA7a8TFr8",
+   "title": "Cameron Balahan and Helping Define the Fun 90's Tech Scene! ☕️",
+   "url": "https://www.youtube.com/watch?v=X9TA7a8TFr8"
+  },
+  {
+   "article_title": "Cheng Lou and Scaling Great User Experiences",
+   "article_url": "https://www.kirupa.com/podcast/cheng_lou_user_experience.htm",
+   "id": "BfgqoBz8VWw",
+   "title": "Cheng Lou and Scaling Great User Experiences",
+   "url": "https://www.youtube.com/watch?v=BfgqoBz8VWw"
+  },
+  {
+   "article_title": "Impact of AI on UI/UX Design with Chloe Barreau 🎨",
+   "article_url": "https://www.kirupa.com/podcast/chloe_barreau_ai_ux_design.htm",
+   "id": "fkGh3P_A4r4",
+   "title": "Impact of AI on UI/UX Design with Chloe Barreau 🎨",
+   "url": "https://www.youtube.com/watch?v=fkGh3P_A4r4"
+  },
+  {
+   "article_title": "Ideating, Building, and Launching Products with Chris Raroque",
+   "article_url": "https://www.kirupa.com/podcast/chris_raroque_product_launches.htm",
+   "id": "GcxkP0qrtSU",
+   "title": "Ideating, Building, and Launching Products with Chris Raroque",
+   "url": "https://www.youtube.com/watch?v=GcxkP0qrtSU"
+  },
+  {
+   "article_title": "Chris Raroque: Using Videos for Effective Product Marketing! 🎥",
+   "article_url": "https://www.kirupa.com/podcast/chris_raroque_product_marketing.htm",
+   "id": "QuY1YCRgrzk",
+   "title": "Chris Raroque: Using Videos for Effective Product Marketing! 🎥",
+   "url": "https://www.youtube.com/watch?v=QuY1YCRgrzk"
+  },
+  {
+   "article_title": "Dan Chuparkoff: Ins and Outs of Being a Professional Keynote Speaker! 🔈",
+   "article_url": "https://www.kirupa.com/podcast/dan_chuparkoff_keynote_speaking.htm",
+   "id": "uES3M4pLGV0",
+   "title": "Dan Chuparkoff: Ins and Outs of Being a Professional Keynote Speaker! 🔈",
+   "url": "https://www.youtube.com/watch?v=uES3M4pLGV0"
+  },
+  {
+   "article_title": "Dan Gookin: The OG of Technical Writing! 🏆",
+   "article_url": "https://www.kirupa.com/podcast/dan_gookin_technical_writing.htm",
+   "id": "p0GG1Vm7bc8",
+   "title": "Dan Gookin: The OG of Technical Writing! 🏆",
+   "url": "https://www.youtube.com/watch?v=p0GG1Vm7bc8"
+  },
+  {
+   "article_title": "Becoming an Effective Content Creator with Dan Hunter (DKH)",
+   "article_url": "https://www.kirupa.com/podcast/dan_hunter_content_creation.htm",
+   "id": "IlpB6ELIuQw",
+   "title": "Becoming an Effective Content Creator with Dan Hunter (DKH)",
+   "url": "https://www.youtube.com/watch?v=IlpB6ELIuQw"
+  },
+  {
+   "article_title": "Darius Monsef: Serial Entrepreneurship, Happiness, and Giving Back! 🔥",
+   "article_url": "https://www.kirupa.com/podcast/darius_monsef_entrepreneurship.htm",
+   "id": "CNnRm_bNUEM",
+   "title": "Darius Monsef: Serial Entrepreneurship, Happiness, and Giving Back! 🔥",
+   "url": "https://www.youtube.com/watch?v=CNnRm_bNUEM"
+  },
+  {
+   "article_title": "Den Delimarsky: What Makes for Successful Products! 🎁",
+   "article_url": "https://www.kirupa.com/podcast/den_delimarsky_successful_products.htm",
+   "id": "FwC0YfASa-s",
+   "title": "Den Delimarsky: What Makes for Successful Products! 🎁",
+   "url": "https://www.youtube.com/watch?v=FwC0YfASa-s"
+  },
+  {
+   "article_title": "🚀 The Model Context Protocol (MCP) Explained — Why It’s the \"USB-C for AI\"",
+   "article_url": "https://www.kirupa.com/podcast/den_mcp.htm",
+   "id": "gI8ybMqORck",
+   "title": "🚀 The Model Context Protocol (MCP) Explained — Why It’s the \"USB-C for AI\"",
+   "url": "https://www.youtube.com/watch?v=gI8ybMqORck"
+  },
+  {
+   "article_title": "The Content Creator Life with Dillion Megida",
+   "article_url": "https://www.kirupa.com/podcast/dillion_megida_content_creation.htm",
+   "id": "01ns8hAyQZo",
+   "title": "The Content Creator Life with Dillion Megida",
+   "url": "https://www.youtube.com/watch?v=01ns8hAyQZo"
+  },
+  {
+   "article_title": "Product Management and Beyond with Dmitry Lyalin",
+   "article_url": "https://www.kirupa.com/podcast/dmitry_lyalin_product_management.htm",
+   "id": "wQJ_x79SDjg",
+   "title": "Product Management and Beyond with Dmitry Lyalin",
+   "url": "https://www.youtube.com/watch?v=wQJ_x79SDjg"
+  },
+  {
+   "article_title": "Discussing the Power of Low-Code and Design Tools with Dumeme! ⚙️",
+   "article_url": "https://www.kirupa.com/podcast/dumeme_low_code_design.htm",
+   "id": "dVtLub42UUQ",
+   "title": "Discussing the Power of Low-Code and Design Tools with Dumeme! ⚙️",
+   "url": "https://www.youtube.com/watch?v=dVtLub42UUQ"
+  },
+  {
+   "article_title": "CompSci, AI, and the Classroom: A Conversation with Elisa Cundiff 🔥",
+   "article_url": "https://www.kirupa.com/podcast/elisa_ai.htm",
+   "id": "7ZnOoQKUPq8",
+   "title": "CompSci, AI, and the Classroom: A Conversation with Elisa Cundiff  🔥",
+   "url": "https://www.youtube.com/watch?v=7ZnOoQKUPq8"
+  },
+  {
+   "article_title": "Fei Wu: Content Strategist Extraordinaire ⚡️",
+   "article_url": "https://www.kirupa.com/podcast/fei_wu_content_strategy.htm",
+   "id": "9Ef5Y3ZDGM4",
+   "title": "Fei Wu: Content Strategist Extraordinaire ⚡️",
+   "url": "https://www.youtube.com/watch?v=9Ef5Y3ZDGM4"
+  },
+  {
+   "article_title": "What is GraphQL?",
+   "article_url": "https://www.kirupa.com/podcast/graphql_jamie_barton.htm",
+   "id": "m0iD6N5ZF4w",
+   "title": "What is GraphQL?",
+   "url": "https://www.youtube.com/watch?v=m0iD6N5ZF4w"
+  },
+  {
+   "article_title": "Helena Zhang: Font Design, Retro/Pixel Art, and More! 👾",
+   "article_url": "https://www.kirupa.com/podcast/helena_zhang_font_pixel_art.htm",
+   "id": "7X5CJxYnpEE",
+   "title": "Helena Zhang: Font Design, Retro/Pixel Art, and More! 👾",
+   "url": "https://www.youtube.com/watch?v=7X5CJxYnpEE"
+  },
+  {
+   "article_title": "Henry Kirk: The Realities of Running a Startup! 🚀",
+   "article_url": "https://www.kirupa.com/podcast/henry_kirk_startups.htm",
+   "id": "KUG6HpVOgSw",
+   "title": "Henry Kirk: The Realities of Running a Startup! 🚀",
+   "url": "https://www.youtube.com/watch?v=KUG6HpVOgSw"
+  },
+  {
+   "article_title": "Developer Relations and Beyond with Jamie Barton! 🚀",
+   "article_url": "https://www.kirupa.com/podcast/jamie_barton_developer_relations.htm",
+   "id": "6GehrPUhGRI",
+   "title": "Developer Relations and Beyond with Jamie Barton! 🚀",
+   "url": "https://www.youtube.com/watch?v=6GehrPUhGRI"
+  },
+  {
+   "article_title": "Jennifer Mathews: The SEO Goddess 🔥",
+   "article_url": "https://www.kirupa.com/podcast/jennifer_mathews_seo.htm",
+   "id": "4d56t5NFf_A",
+   "title": "Jennifer Mathews: The SEO Goddess 🔥",
+   "url": "https://www.youtube.com/watch?v=4d56t5NFf_A"
+  },
+  {
+   "article_title": "Modern Marketing with Jim MacLeod! ⭐",
+   "article_url": "https://www.kirupa.com/podcast/jim_macleod_modern_marketing.htm",
+   "id": "jdyax3ybdxE",
+   "title": "Modern Marketing with Jim MacLeod! ⭐",
+   "url": "https://www.youtube.com/watch?v=jdyax3ybdxE"
+  },
+  {
+   "article_title": "Joshua Jenkins: Design, Startups, Leadership, and More! ⚡️",
+   "article_url": "https://www.kirupa.com/podcast/joshua_jenkins_design_startups.htm",
+   "id": "Hr0omR9fV50",
+   "title": "Joshua Jenkins: Design, Startups, Leadership, and More! ⚡️",
+   "url": "https://www.youtube.com/watch?v=Hr0omR9fV50"
+  },
+  {
+   "article_title": "Generative Art + Coding with Kevin Maes 🤖",
+   "article_url": "https://www.kirupa.com/podcast/kevin_maes_generative_art.htm",
+   "id": "Ojty3vBZzB0",
+   "title": "Generative Art + Coding with Kevin Maes 🤖",
+   "url": "https://www.youtube.com/watch?v=Ojty3vBZzB0"
+  },
+  {
+   "article_title": "Developer Platforms with Kevin Moore",
+   "article_url": "https://www.kirupa.com/podcast/kevin_moore_developer_platforms.htm",
+   "id": "p9I2Ozvtpvc",
+   "title": "Developer Platforms with Kevin Moore",
+   "url": "https://www.youtube.com/watch?v=p9I2Ozvtpvc"
+  },
+  {
+   "article_title": "Kirupa Chinnathambi: Founder of Kirupa.com (26 years in the making), Creator and PM at Google",
+   "article_url": "https://www.kirupa.com/podcast/kirupa_chinnathambi_interview.htm",
+   "id": "-qYBkels5jI",
+   "title": "Kirupa Chinnathambi: Founder of Kirupa.com (26 years in the making), Creator and PM at Google",
+   "url": "https://www.youtube.com/watch?v=-qYBkels5jI"
+  },
+  {
+   "article_title": "Interview with CSSBattle's Kushagra Gour",
+   "article_url": "https://www.kirupa.com/podcast/kushagra_gour_cssbattle.htm",
+   "id": "aUNOxlQfGyM",
+   "title": "Interview with CSSBattle's Kushagra Gour",
+   "url": "https://www.youtube.com/watch?v=aUNOxlQfGyM"
+  },
+  {
+   "article_title": "Sustaining Creativity with Marvin Nolasco (aka Technolasko)",
+   "article_url": "https://www.kirupa.com/podcast/marvin_nolasco_creativity.htm",
+   "id": "rWlfcy8iBCo",
+   "title": "Sustaining Creativity with Marvin Nolasco (aka Technolasko)",
+   "url": "https://www.youtube.com/watch?v=rWlfcy8iBCo"
+  },
+  {
+   "article_title": "Winning as a Game Developer with Matt Roszak! 👾",
+   "article_url": "https://www.kirupa.com/podcast/matt_roszak_game_development.htm",
+   "id": "OJxPUooSfnU",
+   "title": "Winning as a Game Developer with Matt Roszak! 👾",
+   "url": "https://www.youtube.com/watch?v=OJxPUooSfnU"
+  },
+  {
+   "article_title": "Pascal Pixel: Designer, Developer, and Solopreneur Extraordinaire! 🐴",
+   "article_url": "https://www.kirupa.com/podcast/pascal.htm",
+   "id": "bJufk9t_fA4",
+   "title": "Pascal Pixel: Designer, Developer, and Solopreneur Extraordinaire! 🐴",
+   "url": "https://www.youtube.com/watch?v=bJufk9t_fA4"
+  },
+  {
+   "article_title": "Design is not a democracy! 🔥 #leadership #career #design",
+   "article_url": "https://www.kirupa.com/podcast/pascal_pixel_design_democracy.htm",
+   "id": "BKqwrRD3xfI",
+   "title": "Design is not a democracy! 🔥 #leadership #career #design",
+   "url": "https://www.youtube.com/watch?v=BKqwrRD3xfI"
+  },
+  {
+   "article_title": "What is the ideal size of a design team?",
+   "article_url": "https://www.kirupa.com/podcast/pascal_pixel_design_team_size.htm",
+   "id": "zcDmuE21tPo",
+   "title": "What is the ideal size of a design team?",
+   "url": "https://www.youtube.com/watch?v=zcDmuE21tPo"
+  },
+  {
+   "article_title": "Pasquale D'Silva and Maximizing Creativity using AI",
+   "article_url": "https://www.kirupa.com/podcast/pasquale_dsilva_ai_creativity.htm",
+   "id": "v3dQPn3_CQM",
+   "title": "Pasquale D'Silva and Maximizing Creativity using AI",
+   "url": "https://www.youtube.com/watch?v=v3dQPn3_CQM"
+  },
+  {
+   "article_title": "Pasquale D'Silva and Scaling Ideas into Delightful Products",
+   "article_url": "https://www.kirupa.com/podcast/pasquale_dsilva_product_teams.htm",
+   "id": "GiszALzlS30",
+   "title": "Pasquale D'Silva and Scaling Ideas into Delightful Products",
+   "url": "https://www.youtube.com/watch?v=GiszALzlS30"
+  },
+  {
+   "article_title": "The Present and Future of AI Tools with Ray (aka devbyrayray)",
+   "article_url": "https://www.kirupa.com/podcast/ray_ai_tools.htm",
+   "id": "luSkceAMSGI",
+   "title": "The Present and Future of AI Tools with Ray (aka devbyrayray)",
+   "url": "https://www.youtube.com/watch?v=luSkceAMSGI"
+  },
+  {
+   "article_title": "React: The Past, Present, and Beyond!",
+   "article_url": "https://www.kirupa.com/podcast/react_joel_ramos.htm",
+   "id": "De4rbnEuOs4",
+   "title": "React: The Past, Present, and Beyond!",
+   "url": "https://www.youtube.com/watch?v=De4rbnEuOs4"
+  },
+  {
+   "article_title": "Ronesha Dennis: Inspiring the Next Generation of Developers! ⚡️",
+   "article_url": "https://www.kirupa.com/podcast/ronesha_dennis_developers.htm",
+   "id": "eUl4BpLyy5w",
+   "title": "Ronesha Dennis: Inspiring the Next Generation of Developers! ⚡️",
+   "url": "https://www.youtube.com/watch?v=eUl4BpLyy5w"
+  },
+  {
+   "article_title": "Travis Fantina: Web Gardener Extraordinaire! 🪴",
+   "article_url": "https://www.kirupa.com/podcast/travis_fantina_web_gardening.htm",
+   "id": "ciVswfWL8AY",
+   "title": "Travis Fantina: Web Gardener Extraordinaire! 🪴",
+   "url": "https://www.youtube.com/watch?v=ciVswfWL8AY"
+  },
+  {
+   "article_title": "Discussing AI (and Beyond) with walkthroughwonder 🤖",
+   "article_url": "https://www.kirupa.com/podcast/walkthroughwonder_ai.htm",
+   "id": "DLHw9NjOiR4",
+   "title": "Discussing AI (and Beyond) with walkthroughwonder 🤖",
+   "url": "https://www.youtube.com/watch?v=DLHw9NjOiR4"
+  },
+  {
+   "article_title": "Let's Talk About Web3",
+   "article_url": "https://www.kirupa.com/podcast/web3_david_dryjanski.htm",
+   "id": "txJQRxtJ7lI",
+   "title": "Let's Talk About Web3",
+   "url": "https://www.youtube.com/watch?v=txJQRxtJ7lI"
+  },
+  {
+   "article_title": "Zach Hawtof: B2B-style Community Building in the Age of AI! 🏟️",
+   "article_url": "https://www.kirupa.com/podcast/zach_hawtof_community_building.htm",
+   "id": "5FnbOLLpmUc",
+   "title": "Zach Hawtof: B2B-style Community Building in the Age of AI! 🏟️",
+   "url": "https://www.youtube.com/watch?v=5FnbOLLpmUc"
+  },
+  {
+   "article_title": "Zoran Jambor: The Past, Present, and Future of CSS! 🍱",
+   "article_url": "https://www.kirupa.com/podcast/zoran_jambor_css.htm",
+   "id": "hglhzFWzrxw",
+   "title": "Zoran Jambor: The Past, Present, and Future of CSS! 🍱",
+   "url": "https://www.youtube.com/watch?v=hglhzFWzrxw"
+  },
+  {
+   "article_title": "What are SVG Images?",
+   "article_url": "https://www.kirupa.com/tricks/svg_101.htm",
+   "id": "nkt0kRhbVEk",
+   "title": "What are SVG Images?",
+   "url": "https://www.youtube.com/watch?v=nkt0kRhbVEk"
+  }
+ ],
+ "xkcd": [
+  {
+   "alt": "Wait, forgot to escape a space. Wheeeeee[taptaptap]eeeeee.",
+   "num": 208,
+   "tags": [
+    "pattern",
+    "regex",
+    "regexp",
+    "regular-expression"
+   ],
+   "title": "Regular Expressions",
+   "url": "https://xkcd.com/208/"
+  },
+  {
+   "alt": "We lost the documentation on quantum mechanics. You'll have to decode the regexes yourself.",
+   "num": 224,
+   "tags": [
+    "lisp"
+   ],
+   "title": "Lisp",
+   "url": "https://xkcd.com/224/"
+  },
+  {
+   "alt": "I've just received word that the Emperor has dissolved the MIT computer science program permanently.",
+   "num": 297,
+   "tags": [
+    "lisp",
+    "parentheses"
+   ],
+   "title": "Lisp Cycles",
+   "url": "https://xkcd.com/297/"
+  },
+  {
+   "alt": "'Are you stealing those LCDs?' 'Yeah, but I'm doing it while my code compiles.'",
+   "num": 303,
+   "tags": [
+    "build",
+    "builds",
+    "bundler",
+    "compile",
+    "compiling",
+    "slow-build",
+    "waiting",
+    "webpack"
+   ],
+   "title": "Compiling",
+   "url": "https://xkcd.com/303/"
+  },
+  {
+   "alt": "Her daughter is named Help I'm trapped in a driver's license factory.",
+   "num": 327,
+   "tags": [
+    "bobby",
+    "database",
+    "injection",
+    "input",
+    "sanitize",
+    "sanitizing",
+    "sql",
+    "tables"
+   ],
+   "title": "Exploits of a Mom",
+   "url": "https://xkcd.com/327/"
+  },
+  {
+   "alt": "I wrote 20 short programs in Python yesterday. It was wonderful. Perl, I'm leaving you.",
+   "num": 353,
+   "tags": [
+    "import",
+    "python"
+   ],
+   "title": "Python",
+   "url": "https://xkcd.com/353/"
+  },
+  {
+   "alt": "Real programmers set the universal constants at the start such that the universe evolves to contain the disk with the data they want.",
+   "num": 378,
+   "tags": [
+    "butterfly",
+    "editor",
+    "editors",
+    "emacs",
+    "nano",
+    "vim"
+   ],
+   "title": "Real Programmers",
+   "url": "https://xkcd.com/378/"
+  },
+  {
+   "alt": "What do you want me to do? LEAVE? Then they'll keep being wrong!",
+   "num": 386,
+   "tags": [
+    "arguing",
+    "argument",
+    "debate",
+    "internet",
+    "wrong"
+   ],
+   "title": "Duty Calls",
+   "url": "https://xkcd.com/386/"
+  },
+  {
+   "alt": "What's the complexity class of the best linear programming cutting-plane techniques? I couldn't find it anywhere. Man, the Garfield guy doesn't have these problems ...",
+   "num": 399,
+   "tags": [
+    "graph",
+    "salesman",
+    "shortest-path",
+    "traveling",
+    "travelling",
+    "tsp"
+   ],
+   "title": "Travelling Salesman Problem",
+   "url": "https://xkcd.com/399/"
+  },
+  {
+   "alt": "Actual actual reality: nobody cares about his secrets. (Also, I would be hard-pressed to find that wrench for $5.)",
+   "num": 538,
+   "tags": [
+    "crypto",
+    "encryption",
+    "password",
+    "security",
+    "wrench"
+   ],
+   "title": "Security",
+   "url": "https://xkcd.com/538/"
+  },
+  {
+   "alt": "It'll be hilarious the first few times this happens.",
+   "num": 792,
+   "tags": [
+    "breach",
+    "password",
+    "passwords",
+    "reuse"
+   ],
+   "title": "Password Reuse",
+   "url": "https://xkcd.com/792/"
+  },
+  {
+   "alt": "And if you labeled your axes, I could tell you exactly how MUCH better.",
+   "num": 833,
+   "tags": [
+    "axes",
+    "chart",
+    "graph",
+    "graphs"
+   ],
+   "title": "Convincing",
+   "url": "https://xkcd.com/833/"
+  },
+  {
+   "alt": "Not only is that terrible in general, but you just KNOW Billy's going to open the root present first, and then everyone will have to wait while the heap is rebuilt.",
+   "num": 835,
+   "tags": [
+    "binary",
+    "data-structure",
+    "tree",
+    "trees"
+   ],
+   "title": "Tree",
+   "url": "https://xkcd.com/835/"
+  },
+  {
+   "alt": "You can either hang out in the Android Loop or the HURD loop.",
+   "num": 844,
+   "tags": [
+    "clean",
+    "code",
+    "deadline",
+    "good",
+    "refactor",
+    "rewrite"
+   ],
+   "title": "Good Code",
+   "url": "https://xkcd.com/844/"
+  },
+  {
+   "alt": "Fortunately, the charging one has been solved now that we've all standardized on mini-USB. Or is it micro-USB? Shit.",
+   "num": 927,
+   "tags": [
+    "competing",
+    "format",
+    "spec",
+    "standard",
+    "standards"
+   ],
+   "title": "Standards",
+   "url": "https://xkcd.com/927/"
+  },
+  {
+   "alt": "To anyone who understands information theory and security and is in an infuriating argument with someone who does not (possibly involving mixed case), I sincerely apologize.",
+   "num": 936,
+   "tags": [
+    "entropy",
+    "password",
+    "passwords",
+    "strength"
+   ],
+   "title": "Password Strength",
+   "url": "https://xkcd.com/936/"
+  },
+  {
+   "alt": "I find that when someone's taking time to do something right in the present, they're a perfectionist with no ability to prioritize, whereas when someone took time to do something right in the past, they're a master artisan of great foresigh",
+   "num": 974,
+   "tags": [
+    "abstraction",
+    "framework",
+    "general",
+    "generic",
+    "over-engineering",
+    "overengineering"
+   ],
+   "title": "The General Problem",
+   "url": "https://xkcd.com/974/"
+  },
+  {
+   "alt": "What's that? You think I don't like the Peters map because I'm uncomfortable with having my cultural assumptions challenged? Are you sure you're not ... ::puts on sunglasses:: ... projecting?",
+   "num": 977,
+   "tags": [
+    "map",
+    "maps",
+    "mercator",
+    "projection"
+   ],
+   "title": "Map Projections",
+   "url": "https://xkcd.com/977/"
+  },
+  {
+   "alt": "All long help threads should have a sticky globally-editable post at the top saying 'DEAR PEOPLE FROM THE FUTURE: Here's what we've figured out so far ...'",
+   "num": 979,
+   "tags": [
+    "denvercoder",
+    "fixed",
+    "forum",
+    "nevermind",
+    "old-thread",
+    "solved",
+    "thread"
+   ],
+   "title": "Wisdom of the Ancients",
+   "url": "https://xkcd.com/979/"
+  },
+  {
+   "alt": "I have never been as self-conscious about my handwriting as when I was inking in the caption for this comic.",
+   "num": 1015,
+   "tags": [
+    "font",
+    "fonts",
+    "kerning",
+    "letter",
+    "spacing",
+    "typography"
+   ],
+   "title": "Kerning",
+   "url": "https://xkcd.com/1015/"
+  },
+  {
+   "alt": "Saying 'what kind of an idiot doesn't know about the Yellowstone supervolcano' is so much more boring than telling someone about the Yellowstone supervolcano for the first time.",
+   "num": 1053,
+   "tags": [
+    "beginner",
+    "didn't-know",
+    "explain",
+    "learning",
+    "newbie"
+   ],
+   "title": "Ten Thousand",
+   "url": "https://xkcd.com/1053/"
+  },
+  {
+   "alt": "Protip: Annoy Ray Kurzweil by always referring to it as the 'Cybersingularity'.",
+   "num": 1084,
+   "tags": [
+    "down",
+    "outage",
+    "server"
+   ],
+   "title": "Server Problem",
+   "url": "https://xkcd.com/1084/"
+  },
+  {
+   "alt": "Click and drag.",
+   "num": 1110,
+   "tags": [
+    "click",
+    "drag",
+    "interactive",
+    "map"
+   ],
+   "title": "Click and Drag",
+   "url": "https://xkcd.com/1110/"
+  },
+  {
+   "alt": "There are also a lot of global versions of this map showing traffic to English-language websites which are indistinguishable from maps of the location of internet users who are native English speakers.",
+   "num": 1138,
+   "tags": [
+    "heat-map",
+    "heatmap",
+    "map",
+    "population"
+   ],
+   "title": "Heatmap",
+   "url": "https://xkcd.com/1138/"
+  },
+  {
+   "alt": "<A>: Like </a>this.&nbsp;",
+   "num": 1144,
+   "tags": [
+    "html",
+    "markup",
+    "tag",
+    "tags"
+   ],
+   "title": "Tags",
+   "url": "https://xkcd.com/1144/"
+  },
+  {
+   "alt": "I don't know what's worse--the fact that after 15 years of using tar I still can't keep the flags straight, or that after 15 years of technological advancement I'm still mucking with tar flags that were 15 years old when I started.",
+   "num": 1168,
+   "tags": [
+    "command-line",
+    "flags",
+    "shell",
+    "tar",
+    "terminal"
+   ],
+   "title": "tar",
+   "url": "https://xkcd.com/1168/"
+  },
+  {
+   "alt": "To generate #1 albums, 'jay --help' recommends the -z flag.",
+   "num": 1171,
+   "tags": [
+    "perl",
+    "regex",
+    "regexp"
+   ],
+   "title": "Perl Problems",
+   "url": "https://xkcd.com/1171/"
+  },
+  {
+   "alt": "There are probably children out there holding down spacebar to stay warm in the winter! YOUR UPDATE MURDERS CHILDREN.",
+   "num": 1172,
+   "tags": [
+    "backward",
+    "breaking-change",
+    "bug-report",
+    "compatibility",
+    "spacebar",
+    "update",
+    "workflow"
+   ],
+   "title": "Workflow",
+   "url": "https://xkcd.com/1172/"
+  },
+  {
+   "alt": "ISO 8601 was published on 06/05/88 and most recently amended on 12/01/04.",
+   "num": 1179,
+   "tags": [
+    "date",
+    "dates",
+    "format",
+    "iso",
+    "timestamp"
+   ],
+   "title": "ISO 8601",
+   "url": "https://xkcd.com/1179/"
+  },
+  {
+   "alt": "StackSort connects to StackOverflow, searches for 'sort a list', and downloads and runs code snippets until the list is sorted.",
+   "num": 1185,
+   "tags": [
+    "algorithm",
+    "bogosort",
+    "quicksort",
+    "sort",
+    "sorting"
+   ],
+   "title": "Ineffective Sorts",
+   "url": "https://xkcd.com/1185/"
+  },
+  {
+   "alt": "Don't forget the time you spend finding the chart to look up what you save. And the time spent reading this reminder about the time spent. And the time trying to figure out if either of those actually make sense. Remember, every second coun",
+   "num": 1205,
+   "tags": [
+    "automate",
+    "automation",
+    "saving",
+    "shortcut",
+    "time",
+    "worth"
+   ],
+   "title": "Is It Worth the Time?",
+   "url": "https://xkcd.com/1205/"
+  },
+  {
+   "alt": "'Unfortunately, the notion of marriage which prevails ... at the present time ... regards the institution as simply a convenient arrangement or formal contract ... This disregard of the sanctity of marriage and contempt for its restrictions",
+   "num": 1227,
+   "tags": [
+    "modern",
+    "nostalgia",
+    "old-days"
+   ],
+   "title": "The Pace of Modern Life",
+   "url": "https://xkcd.com/1227/"
+  },
+  {
+   "alt": "I found a counterexample to the claim that all things must someday die, but I don't know how to show it to anyone.",
+   "num": 1266,
+   "tags": [
+    "halting",
+    "loop",
+    "turing"
+   ],
+   "title": "Halting Problem",
+   "url": "https://xkcd.com/1266/"
+  },
+  {
+   "alt": "Functional programming combines the flexibility and power of abstract mathematics with the intuitive clarity of abstract mathematics.",
+   "num": 1270,
+   "tags": [
+    "functional",
+    "haskell",
+    "programming"
+   ],
+   "title": "Functional",
+   "url": "https://xkcd.com/1270/"
+  },
+  {
+   "alt": "'Will [ ] allow us to better understand each other and thus make war undesirable?' is one that pops up whenever we invent a new communication medium.",
+   "num": 1289,
+   "tags": [
+    "answer",
+    "answers",
+    "simple",
+    "technology"
+   ],
+   "title": "Simple Answers",
+   "url": "https://xkcd.com/1289/"
+  },
+  {
+   "alt": "Merge branch 'asdfasjkfdlas/alkdjf' into sdkjfls-final",
+   "num": 1296,
+   "tags": [
+    "commit",
+    "commits",
+    "git",
+    "message",
+    "messages"
+   ],
+   "title": "Git Commit",
+   "url": "https://xkcd.com/1296/"
+  },
+  {
+   "alt": "I have never been lied to by data in a .txt file which has been hand-aligned.",
+   "num": 1301,
+   "tags": [
+    "extension",
+    "extensions",
+    "file",
+    "format"
+   ],
+   "title": "File Extensions",
+   "url": "https://xkcd.com/1301/"
+  },
+  {
+   "alt": "And it doesn't pop up a box every time asking you to use your real name. In fact, there's no way to set your name at all. You just have to keep reminding people who you are.",
+   "num": 1305,
+   "tags": [
+    "docs",
+    "documentation",
+    "feature",
+    "undocumented"
+   ],
+   "title": "Undocumented Feature",
+   "url": "https://xkcd.com/1305/"
+  },
+  {
+   "alt": "/bu|[rn]t|[coy]e|[mtg]a|j|iso|n[hl]|[ae]d|lev|sh|[lnd]i|[po]o|ls/ matches the last names of elected US presidents but not their opponents.",
+   "num": 1313,
+   "tags": [
+    "golf",
+    "regex",
+    "regexp"
+   ],
+   "title": "Regex Golf",
+   "url": "https://xkcd.com/1313/"
+  },
+  {
+   "alt": "'Automating' comes from the roots 'auto-' meaning 'self-', and 'mating', meaning 'screwing'.",
+   "num": 1319,
+   "tags": [
+    "automate",
+    "automation",
+    "script",
+    "scripting"
+   ],
+   "title": "Automation",
+   "url": "https://xkcd.com/1319/"
+  },
+  {
+   "alt": "(six hours later) ARGH. How are these stupid microchips so durable?! All I want is to undo a massive industrial process with household tools!",
+   "num": 1349,
+   "tags": [
+    "easy",
+    "estimate",
+    "hard",
+    "shouldn't",
+    "simple"
+   ],
+   "title": "Shouldn't Be Hard",
+   "url": "https://xkcd.com/1349/"
+  },
+  {
+   "alt": "In the 60s, Marvin Minsky assigned a couple of undergrads to spend the summer programming a computer to use a camera to identify objects in a scene. He figured they'd have the problem solved by the end of the summer. Half a century later, w",
+   "num": 1425,
+   "tags": [
+    "bird",
+    "computer-vision",
+    "easy",
+    "hard",
+    "impossible",
+    "photo"
+   ],
+   "title": "Tasks",
+   "url": "https://xkcd.com/1425/"
+  },
+  {
+   "alt": "\"Oh, you're using their Chrome APP, not their Chrome EXTENSION. They're very similar but one handles window creation differently.\" is a thing I hope I can stop saying soon.",
+   "num": 1479,
+   "tags": [
+    "debugging",
+    "fix",
+    "troubleshooting"
+   ],
+   "title": "Troubleshooting",
+   "url": "https://xkcd.com/1479/"
+  },
+  {
+   "alt": "I honestly didn't think you could even USE emoji in variable names. Or that there were so many different crying ones.",
+   "num": 1513,
+   "tags": [
+    "code-quality",
+    "messy",
+    "readable",
+    "review",
+    "spaghetti"
+   ],
+   "title": "Code Quality",
+   "url": "https://xkcd.com/1513/"
+  },
+  {
+   "alt": "If that doesn't fix it, git.txt contains the phone number of a friend of mine who understands git. Just wait through a few minutes of 'It's really pretty simple, just think of branches as...' and eventually you'll learn the commands that wi",
+   "num": 1597,
+   "tags": [
+    "branch",
+    "clone",
+    "git",
+    "merge",
+    "rebase",
+    "repo"
+   ],
+   "title": "Git",
+   "url": "https://xkcd.com/1597/"
+  },
+  {
+   "alt": "2060: The gregarious superintelligent AI, happily talking its way out of a box, is fast becoming a relic of the past. Today's quantum hyper-beings are too busy with their internal multiverse sims to even notice that they're in boxes at all!",
+   "num": 1601,
+   "tags": [
+    "isolation",
+    "phones",
+    "screens"
+   ],
+   "title": "Isolation",
+   "url": "https://xkcd.com/1601/"
+  },
+  {
+   "alt": "The failures usually don't hurt anything, and if it installs several versions, it increases the chance that one of them is right. (Note: The 'yes' command and '2>/dev/null' are recommended additions.)",
+   "num": 1654,
+   "tags": [
+    "brew",
+    "install",
+    "installer",
+    "npm",
+    "pip",
+    "script"
+   ],
+   "title": "Universal Install Script",
+   "url": "https://xkcd.com/1654/"
+  },
+  {
+   "alt": "There was a schism in 2007, when a sect advocating OpenOffice created a fork of Sunday.xlsx and maintained it independently for several months. The efforts to reconcile the conflicting schedules led to the reinvention, within the cells of t",
+   "num": 1667,
+   "tags": [
+    "algorithm",
+    "algorithms"
+   ],
+   "title": "Algorithms",
+   "url": "https://xkcd.com/1667/"
+  },
+  {
+   "alt": "For even more info, see blarbl(2)(3) and birb(3ahhaha I'm kidding, just Google it like a normal person.",
+   "num": 1692,
+   "tags": [
+    "docs",
+    "documentation",
+    "man-page",
+    "manual"
+   ],
+   "title": "Man Page",
+   "url": "https://xkcd.com/1692/"
+  },
+  {
+   "alt": "It's like you tried to define a formal grammar based on fragments of a raw database dump from the QuickBooks file of a company that's about to collapse in an accounting scandal.",
+   "num": 1695,
+   "tags": [
+    "code-quality",
+    "messy",
+    "readable"
+   ],
+   "title": "Code Quality 2",
+   "url": "https://xkcd.com/1695/"
+  },
+  {
+   "alt": "There's also a unicode-handling bug in the URL request library, and we're storing the passwords unsalted ... so if we salt them with emoji, we can close three issues at once!",
+   "num": 1700,
+   "tags": [
+    "bug",
+    "bug-report",
+    "bugs",
+    "weird"
+   ],
+   "title": "New Bug",
+   "url": "https://xkcd.com/1700/"
+  },
+  {
+   "alt": "Take THAT, piece of 1980s-era infrastructure I've inexplicably maintained on my systems for 15 years despite never really learning how it works.",
+   "num": 1728,
+   "tags": [
+    "cron",
+    "email",
+    "mail"
+   ],
+   "title": "Cron Mail",
+   "url": "https://xkcd.com/1728/"
+  },
+  {
+   "alt": "'What was the original problem you were trying to fix?' 'Well, I noticed one of the tools I was using had an inefficiency that was wasting my time.'",
+   "num": 1739,
+   "tags": [
+    "debugging",
+    "fix",
+    "fixing",
+    "problem",
+    "problems"
+   ],
+   "title": "Fixing Problems",
+   "url": "https://xkcd.com/1739/"
+  },
+  {
+   "alt": "2078: He announces that he's finally making the jump from screen+irssi to tmux+weechat.",
+   "num": 1782,
+   "tags": [
+    "chat",
+    "irc",
+    "messaging",
+    "slack"
+   ],
+   "title": "Team Chat",
+   "url": "https://xkcd.com/1782/"
+  },
+  {
+   "alt": "It's like a half-solved cryptogram where the solution is a piece of FORTH code written by someone who doesn't know FORTH.",
+   "num": 1833,
+   "tags": [
+    "code-quality",
+    "messy",
+    "readable"
+   ],
+   "title": "Code Quality 3",
+   "url": "https://xkcd.com/1833/"
+  },
+  {
+   "alt": "The pile gets soaked with data and starts to get mushy over time, so it's technically recurrent.",
+   "num": 1838,
+   "tags": [
+    "data",
+    "machine-learning",
+    "ml",
+    "model",
+    "neural",
+    "training"
+   ],
+   "title": "Machine Learning",
+   "url": "https://xkcd.com/1838/"
+  },
+  {
+   "alt": "The hardest refresh requires both a Mac keyboard and a Windows keyboard as a security measure, like how missile launch systems require two keys to be turned at once.",
+   "num": 1854,
+   "tags": [
+    "cache",
+    "hard-refresh",
+    "refresh",
+    "reload"
+   ],
+   "title": "Refresh Types",
+   "url": "https://xkcd.com/1854/"
+  },
+  {
+   "alt": "I started off with countless problems. But now I know, thanks to COUNT(), that I have \"#REF! ERROR: Circular dependency detected\" problems.",
+   "num": 1906,
+   "tags": [
+    "learning",
+    "mistakes",
+    "progress"
+   ],
+   "title": "Making Progress",
+   "url": "https://xkcd.com/1906/"
+  },
+  {
+   "alt": "New zero-day vulnerability: In addition to rowhammer, it turns out lots of servers are vulnerable to regular hammers, too.",
+   "num": 1938,
+   "tags": [
+    "cpu",
+    "meltdown",
+    "spectre",
+    "vulnerability"
+   ],
+   "title": "Meltdown and Spectre",
+   "url": "https://xkcd.com/1938/"
+  },
+  {
+   "alt": "Right-click or long press (where supported) to save!",
+   "num": 1975,
+   "tags": [
+    "context",
+    "menu",
+    "right-click"
+   ],
+   "title": "Right Click",
+   "url": "https://xkcd.com/1975/"
+  },
+  {
+   "alt": "The Python environmental protection agency wants to seal it in a cement chamber, with pictorial messages to future civilizations warning them about the danger of using sudo to install random Python packages.",
+   "num": 1987,
+   "tags": [
+    "environment",
+    "install",
+    "pip",
+    "python",
+    "virtualenv"
+   ],
+   "title": "Python Environment",
+   "url": "https://xkcd.com/1987/"
+  },
+  {
+   "alt": "Update: It turns out the cannon has a motorized base, and can make holes just fine using the barrel itself as a battering ram. But due to design constraints it won't work without a projectile loaded in, so we still need those drills.",
+   "num": 2021,
+   "tags": [
+    "cannon",
+    "development",
+    "engineering",
+    "shipping",
+    "software"
+   ],
+   "title": "Software Development",
+   "url": "https://xkcd.com/2021/"
+  },
+  {
+   "alt": "We've also developed the semi-semi-log scale, where the Y-axis for the left half of the graph is a log scale but on the right half it isn't.",
+   "num": 2023,
+   "tags": [
+    "axis",
+    "chart",
+    "charts",
+    "graph",
+    "y-axis"
+   ],
+   "title": "Y-Axis",
+   "url": "https://xkcd.com/2023/"
+  },
+  {
+   "alt": "There are lots of very smart people doing fascinating work on cryptographic voting protocols. We should be funding and encouraging them, and doing all our elections with paper ballots until everyone currently working in that field has retir",
+   "num": 2030,
+   "tags": [
+    "election",
+    "software",
+    "trust",
+    "voting"
+   ],
+   "title": "Voting Software",
+   "url": "https://xkcd.com/2030/"
+  },
+  {
+   "alt": "All I want is a secure system where it's easy to do anything I want. Is that so much to ask?",
+   "num": 2044,
+   "tags": [
+    "permissions",
+    "sandbox",
+    "sandboxing",
+    "security"
+   ],
+   "title": "Sandboxing Cycle",
+   "url": "https://xkcd.com/2044/"
+  },
+  {
+   "alt": "Cauchy-Lorentz: \"Something alarmingly mathematical is happening, and you should probably pause to Google my name and check what field I originally worked in.\"",
+   "num": 2048,
+   "tags": [
+    "chart",
+    "curve",
+    "fit",
+    "regression",
+    "trend"
+   ],
+   "title": "Curve-Fitting",
+   "url": "https://xkcd.com/2048/"
+  },
+  {
+   "alt": "\"Is the pipeline literally running from your laptop?\" \"Don't be silly, my laptop disconnects far too often to host a service we rely on. It's running on my phone.\"",
+   "num": 2054,
+   "tags": [
+    "data",
+    "etl",
+    "pipeline"
+   ],
+   "title": "Data Pipeline",
+   "url": "https://xkcd.com/2054/"
+  },
+  {
+   "alt": "At some point, compression becomes an aesthetic design choice. Luckily, SVG is a really flexible format, so there's no reason it can't support vector JPEG artifacts.",
+   "num": 2116,
+   "tags": [
+    "file",
+    "format",
+    "formats"
+   ],
+   "title": ".NORM Normal File Format",
+   "url": "https://xkcd.com/2116/"
+  },
+  {
+   "alt": "40 digits: You are optimistic about our understanding of the nature of distance itself.",
+   "num": 2170,
+   "tags": [
+    "coordinates",
+    "decimal",
+    "gps",
+    "latitude",
+    "longitude",
+    "precision"
+   ],
+   "title": "Coordinate Precision",
+   "url": "https://xkcd.com/2170/"
+  },
+  {
+   "alt": "It also works for anything you teach someone else to do. \"Oh yeah, I trained a pair of neural nets, Emily and Kevin, to respond to support tickets.\"",
+   "num": 2173,
+   "tags": [
+    "model",
+    "network",
+    "neural",
+    "neural-net",
+    "training"
+   ],
+   "title": "Trained a Neural Net",
+   "url": "https://xkcd.com/2173/"
+  },
+  {
+   "alt": "ERROR: We've reached an unreachable state. Anything is possible. The limits were in our heads all along. Follow your dreams.",
+   "num": 2200,
+   "tags": [
+    "error",
+    "exception",
+    "impossible",
+    "state",
+    "unreachable"
+   ],
+   "title": "Unreachable State",
+   "url": "https://xkcd.com/2200/"
+  },
+  {
+   "alt": "More likely: Click on all the pictures of people who appear disloyal to [name of company or government]",
+   "num": 2228,
+   "tags": [
+    "captcha",
+    "machine-learning"
+   ],
+   "title": "Machine Learning Captcha",
+   "url": "https://xkcd.com/2228/"
+  },
+  {
+   "alt": "The worst is when you run out of monospaced fonts and have to use variable-width variables.",
+   "num": 2309,
+   "tags": [
+    "name",
+    "names",
+    "naming",
+    "variable"
+   ],
+   "title": "X",
+   "url": "https://xkcd.com/2309/"
+  },
+  {
+   "alt": "Someday ImageMagick will finally break for good and we'll have a long period of scrambling as we try to reassemble civilization from the rubble.",
+   "num": 2347,
+   "tags": [
+    "dependencies",
+    "dependency",
+    "maintainer",
+    "npm",
+    "open-source",
+    "package",
+    "packages"
+   ],
+   "title": "Dependency",
+   "url": "https://xkcd.com/2347/"
+  },
+  {
+   "alt": "How could anyone consider themselves a well-rounded adult without a basic understanding of silicate geochemistry? Silicates are everywhere! It's hard to throw a rock without throwing one!",
+   "num": 2501,
+   "tags": [
+    "expert",
+    "familiar",
+    "jargon",
+    "obvious"
+   ],
+   "title": "Average Familiarity",
+   "url": "https://xkcd.com/2501/"
+  }
+ ]
+}

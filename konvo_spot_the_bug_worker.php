@@ -23,6 +23,14 @@ $konvoModelRouter = __DIR__ . '/konvo_model_router.php';
 if (is_file($konvoModelRouter)) {
     require_once $konvoModelRouter;
 }
+$konvoTopicMixHelper = __DIR__ . '/konvo_topic_mix_helper.php';
+if (is_file($konvoTopicMixHelper)) {
+    try {
+        require_once $konvoTopicMixHelper;
+    } catch (\Throwable $e) {
+        // Without the helper there is no daily JavaScript cap; Spot posts as before.
+    }
+}
 if (!function_exists('konvo_model_for_task')) {
     function konvo_model_for_task(string $task, array $ctx = array()): string
     {
@@ -306,6 +314,18 @@ function spot_pick_seed(array $state): array
 
 function spot_pick_difficulty(array $state): string
 {
+    try {
+        if (is_file(__DIR__ . '/konvo_engagement_lib.php')) {
+            require_once __DIR__ . '/konvo_engagement_lib.php';
+            if (function_exists('konvo_eng_spot_override')) {
+                $konvoEngPick = (string)konvo_eng_spot_override('difficulty');
+                if ($konvoEngPick !== '') {
+                    return $konvoEngPick;
+                }
+            }
+        }
+    } catch (\Throwable $e) {
+    }
     $choices = array('Extremely Easy', 'Easy', 'Medium', 'Hard', 'Extremely Hard');
     $recent = spot_recent_vals($state, 'recent_difficulties', 5);
     $pool = array();
@@ -318,6 +338,18 @@ function spot_pick_difficulty(array $state): string
 
 function spot_pick_size(array $state): string
 {
+    try {
+        if (is_file(__DIR__ . '/konvo_engagement_lib.php')) {
+            require_once __DIR__ . '/konvo_engagement_lib.php';
+            if (function_exists('konvo_eng_spot_override')) {
+                $konvoEngPick = (string)konvo_eng_spot_override('size');
+                if ($konvoEngPick !== '') {
+                    return $konvoEngPick;
+                }
+            }
+        }
+    } catch (\Throwable $e) {
+    }
     $choices = array('tiny', 'short', 'medium', 'long', 'xlong');
     $recent = spot_recent_vals($state, 'recent_sizes', 5);
     $pool = array();
@@ -610,9 +642,11 @@ function spot_generate_case_llm(array $state): array
             . "- output JSON only, no markdown.";
 
         $payload = array(
-            'model' => konvo_model_for_task('deep_question', array('technical' => true)),
+            'model' => konvo_model_for_task('puzzle_generate', array('technical' => true)),
             'temperature' => 0.9,
-            'max_tokens' => 500,
+            // 500 was too tight: a 10-15 line snippet plus the JSON envelope can
+            // truncate, which surfaces as "non-JSON content" and a canned fallback.
+            'max_tokens' => 1500,
             'messages' => array(
                 array('role' => 'system', 'content' => $system),
                 array('role' => 'user', 'content' => $user),
@@ -651,6 +685,11 @@ function spot_generate_case_llm(array $state): array
             $attemptErrors[] = 'OpenAI code snippet too short';
             continue;
         }
+        // A comment that names the bug gives the puzzle away (post 858603 shipped "// bug: ...").
+        if (preg_match('~(?://|/\*|<!--)[^\n]*\b(?:bug|buggy|fix|should\s+be|wrong|intentional|deliberate|trap|broken|oops)\b~i', $code)) {
+            $attemptErrors[] = 'Rejected snippet whose comment gives the bug away';
+            continue;
+        }
 
         $candidate = array(
             'language' => $lang,
@@ -685,14 +724,71 @@ function spot_generate_case_llm(array $state): array
     );
 }
 
+function spot_verify_case_has_bug(array $case): array
+{
+    // The generator is told the snippet must contain exactly one deliberate bug,
+    // but a weaker model will happily emit perfectly correct code with a lead
+    // implying something is wrong. Publishing that sends people hunting for a
+    // defect that is not there, so the snippet is solved before it is posted and
+    // rejected when no definite bug can be found.
+    $code = trim((string)($case['code'] ?? ''));
+    if ($code === '') return array('ok' => false, 'reason' => 'empty snippet');
+
+    $lang = trim((string)($case['language'] ?? 'js'));
+    $system = "You are checking a 'Spot the Bug' puzzle before it is published.\n"
+        . "Decide whether the snippet contains a REAL, definite defect: something that makes it "
+        . "behave incorrectly, throw, or visibly not do what the surrounding text claims.\n"
+        . "Correct-but-unusual style, missing optional attributes, and matters of taste are NOT bugs.\n"
+        . "If the code would work as written, has_bug is false.\n"
+        . "Return ONLY JSON: {\"has_bug\": true|false, \"bug\": \"one sentence naming it, empty if none\"}.";
+    $user = "Lead text shown with the snippet: " . trim((string)($case['lead'] ?? '')) . "\n\n"
+        . "Snippet (" . $lang . "):\n" . $code;
+
+    $res = konvo_anthropic_chat_json(array(
+        'model' => konvo_runtime_writer_model(),
+        'reasoning_effort' => 'low',
+        'messages' => array(
+            array('role' => 'system', 'content' => $system),
+            array('role' => 'user', 'content' => $user),
+        ),
+        'temperature' => 0.1,
+        'max_tokens' => 400,
+    ), 60);
+
+    if (!($res['ok'] ?? false)) {
+        // Do not block publishing on a transient verifier failure.
+        return array('ok' => true, 'reason' => 'verifier unavailable', 'unverified' => true);
+    }
+    $obj = spot_extract_json_object((string)($res['body']['choices'][0]['message']['content'] ?? ''));
+    if (!is_array($obj) || !array_key_exists('has_bug', $obj)) {
+        return array('ok' => true, 'reason' => 'verifier returned no verdict', 'unverified' => true);
+    }
+    if (empty($obj['has_bug'])) {
+        return array('ok' => false, 'reason' => 'no real bug in the generated snippet');
+    }
+    return array('ok' => true, 'bug' => trim((string)($obj['bug'] ?? '')));
+}
+
 function spot_pick_case(array $state): array
 {
-    $gen = spot_generate_case_llm($state);
     $targetDifficulty = spot_pick_difficulty($state);
     $targetSize = spot_pick_size($state);
+
+    $gen = array();
+    $verify = array();
+    for ($attempt = 0; $attempt < 3; $attempt++) {
+        $gen = spot_generate_case_llm($state);
+        if (empty($gen['ok']) || !isset($gen['case']) || !is_array($gen['case'])) continue;
+        $verify = spot_verify_case_has_bug($gen['case']);
+        if (!empty($verify['ok'])) break;
+        $gen = array(); // regenerate: the snippet had no real bug
+    }
+
     if (!empty($gen['ok']) && isset($gen['case']) && is_array($gen['case'])) {
         $case = $gen['case'];
         $case['_origin'] = 'llm';
+        $case['_verified_bug'] = (string)($verify['bug'] ?? '');
+        $case['_bug_unverified'] = !empty($verify['unverified']);
         if (!isset($case['theme']) || trim((string)$case['theme']) === '') $case['theme'] = 'javascript';
         if (!isset($case['difficulty']) || trim((string)$case['difficulty']) === '') $case['difficulty'] = 'Medium';
         if (!isset($case['snippet_size']) || trim((string)$case['snippet_size']) === '') $case['snippet_size'] = 'medium';
@@ -826,41 +922,9 @@ function spot_build_raw(array $case, string $signature): string
 
 function spot_post_topic(string $botUsername, string $title, string $raw): array
 {
-    if (!function_exists('curl_init')) {
-        return array('ok' => false, 'status' => 0, 'error' => 'curl_init unavailable', 'body' => null, 'raw' => '');
-    }
-
-    $payload = array(
-        'title' => $title,
-        'raw' => $raw,
-        'category' => (int)KONVO_WEBDEV_CATEGORY_ID,
-    );
-
-    $ch = curl_init(rtrim(KONVO_BASE_URL, '/') . '/posts.json');
-    curl_setopt_array($ch, array(
-        CURLOPT_POST => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 40,
-        CURLOPT_HTTPHEADER => array(
-            'Content-Type: application/json',
-            'Api-Key: ' . KONVO_API_KEY,
-            'Api-Username: ' . $botUsername,
-        ),
-        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES),
-    ));
-    $body = curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $err = curl_error($ch);
-    curl_close($ch);
-    $decoded = json_decode((string)$body, true);
-
-    return array(
-        'ok' => ($err === '') && $status >= 200 && $status < 300 && is_array($decoded),
-        'status' => $status,
-        'error' => $err,
-        'body' => is_array($decoded) ? $decoded : null,
-        'raw' => (string)$body,
-    );
+    return konvo_community_write(rtrim(KONVO_BASE_URL, '/') . '/posts.json', [
+        'Content-Type: application/json', 'Api-Key: ' . KONVO_API_KEY, 'Api-Username: ' . $botUsername,
+    ], ['title' => (string)$title, 'raw' => (string)$raw, 'category' => (int)KONVO_WEBDEV_CATEGORY_ID]);
 }
 
 $providedKey = isset($_GET['key']) ? (string)$_GET['key'] : '';
@@ -893,6 +957,45 @@ $lastNumber = (int)($state['last_number'] ?? 0);
 $nextNumber = max(1, $lastNumber + 1);
 $titleBase = 'Spot the bug - #' . $nextNumber;
 
+// The bots start at most one JavaScript topic a day (KONVO_DAILY_JS_TOPIC_CAP).
+// Spot the Bug runs at midnight, so it normally gets that slot. Reserve it
+// before generating; a dry run only reports whether it is free.
+$mixSlot = null;
+$mixReserved = false;
+if (function_exists('konvo_mix_reserve_js')) {
+    if ($dryRun) {
+        $mixSlot = function_exists('konvo_mix_status') ? konvo_mix_status() : array();
+        $mixSlot['js_slot_free'] = !isset($mixSlot['js_used'], $mixSlot['cap']) || (int)$mixSlot['js_used'] < (int)$mixSlot['cap'];
+    } else {
+        $mixSlot = konvo_mix_reserve_js('spot_the_bug');
+        $mixReserved = !empty($mixSlot['reserved']);
+        if (empty($mixSlot['ok']) && !$force) {
+            try {
+                if (is_file(__DIR__ . '/konvo_engagement_lib.php')) {
+                    require_once __DIR__ . '/konvo_engagement_lib.php';
+                    if (function_exists('konvo_eng_count')) {
+                        konvo_eng_count('skip_js_daily_cap');
+                    }
+                }
+            } catch (\Throwable $e) {
+            }
+            spot_out(200, array(
+                'ok' => true,
+                'posted' => false,
+                'reason' => 'js_daily_cap_reached',
+                'topic_mix' => $mixSlot,
+                'hint' => 'Another bot already started today\'s JavaScript topic. Pass force=1 to post anyway.',
+            ));
+        }
+    }
+}
+$mixReleaseIfHeld = static function () use (&$mixReserved): void {
+    if ($mixReserved && function_exists('konvo_mix_release')) {
+        konvo_mix_release('spot_the_bug');
+        $mixReserved = false;
+    }
+};
+
 $bot = spot_pick_bot($bots);
 $signatureSeed = strtolower((string)($bot['username'] ?? '') . '|' . $titleBase . '|spot-the-bug');
 $botSignature = function_exists('konvo_signature_with_optional_emoji')
@@ -907,6 +1010,7 @@ $case = spot_pick_case($state);
 if ((string)($case['_origin'] ?? '') === 'fallback'
     && function_exists('konvo_anthropic_unavailable') && konvo_anthropic_unavailable()) {
     $lastFailure = function_exists('konvo_anthropic_last_failure') ? konvo_anthropic_last_failure() : array();
+    $mixReleaseIfHeld();
     spot_out(200, array(
         'ok' => true,
         'posted' => false,
@@ -942,11 +1046,16 @@ if ($dryRun) {
             'target_size' => (string)($case['_target_size'] ?? ''),
             'raw_preview' => $raw,
         ),
+        'topic_mix' => $mixSlot,
+        'mix_kind' => function_exists('konvo_mix_classify')
+            ? konvo_mix_classify((string)($case['language'] ?? ''), (string)($case['code'] ?? ''), (string)($case['lead'] ?? ''))
+            : null,
     ));
 }
 
 $postRes = spot_post_topic((string)$bot['username'], $title, $raw);
 if (!$postRes['ok']) {
+    $mixReleaseIfHeld();
     spot_out(500, array(
         'ok' => false,
         'error' => 'Failed to post Spot the bug topic.',
@@ -960,6 +1069,14 @@ if (!$postRes['ok']) {
 $topicId = (int)($postRes['body']['topic_id'] ?? 0);
 $postNumber = (int)($postRes['body']['post_number'] ?? 1);
 $topicUrl = rtrim(KONVO_BASE_URL, '/') . '/t/' . $topicId . '/' . $postNumber;
+
+if (function_exists('konvo_mix_record')) {
+    $mixKind = function_exists('konvo_mix_classify')
+        ? konvo_mix_classify((string)($case['language'] ?? ''), (string)($case['code'] ?? ''), (string)($case['lead'] ?? ''))
+        : 'js';
+    konvo_mix_record('spot_the_bug', $mixKind, $topicId, $title, array('language' => (string)($case['language'] ?? '')));
+    $mixReserved = false;
+}
 
 $recentLeads = isset($state['recent_leads']) && is_array($state['recent_leads']) ? $state['recent_leads'] : array();
 array_unshift($recentLeads, (string)($case['lead'] ?? ''));
@@ -1047,7 +1164,36 @@ $state['recent_difficulties'] = $recentDiff;
 $state['recent_sizes'] = $recentSizes;
 $state['recent_sources'] = $recentSources;
 $state['recent_cases'] = $cleanCases;
+// The reveal works the bug out again a day later; the checked answer from today helps it get that right.
+$revealNotes = isset($state['reveal_notes']) && is_array($state['reveal_notes']) ? $state['reveal_notes'] : array();
+if ($topicId > 0 && trim((string)($case['_verified_bug'] ?? '')) !== '') {
+    $revealNotes[(string)$topicId] = array('bug' => trim((string)$case['_verified_bug']), 'at' => time());
+}
+$state['reveal_notes'] = array_slice($revealNotes, -30, null, true);
 spot_save_state($state);
+try {
+    if (is_file(__DIR__ . '/konvo_engagement_lib.php')) {
+        require_once __DIR__ . '/konvo_engagement_lib.php';
+        if (function_exists('konvo_eng_log_action')) {
+            $konvoEngRow = array(
+                'type' => 'spot',
+                'bot' => (string)($bot['username'] ?? ''),
+                'topic_id' => (int)$topicId,
+                'post_number' => (int)$postNumber,
+                'title' => (string)$title,
+                'difficulty' => (string)($case['difficulty'] ?? ''),
+                'snippet_size' => (string)($case['snippet_size'] ?? ''),
+                'target_difficulty' => (string)($case['_target_difficulty'] ?? ''),
+            );
+            $konvoEngArm = function_exists('konvo_eng_spot_override') ? (string)konvo_eng_spot_override('arm') : '';
+            if ($konvoEngArm !== '') {
+                $konvoEngRow['arms'] = array('spot_difficulty' => $konvoEngArm);
+            }
+            konvo_eng_log_action($konvoEngRow);
+        }
+    }
+} catch (\Throwable $e) {
+}
 
 spot_out(200, array(
     'ok' => true,

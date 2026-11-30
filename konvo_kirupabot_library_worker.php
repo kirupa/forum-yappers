@@ -10,6 +10,12 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/konvo_community_helper.php';
+if (konvo_runtime_enabled()) {
+    konvo_community_endpoint();
+    exit;
+}
+
 require_once __DIR__ . '/konvo_anthropic_client.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -23,6 +29,14 @@ if (is_file($konvoForumPromptHelper)) {
 $konvoModelRouter = __DIR__ . '/konvo_model_router.php';
 if (is_file($konvoModelRouter)) {
     require_once $konvoModelRouter;
+}
+$konvoTopicMixHelper = __DIR__ . '/konvo_topic_mix_helper.php';
+if (is_file($konvoTopicMixHelper)) {
+    try {
+        require_once $konvoTopicMixHelper;
+    } catch (\Throwable $e) {
+        // Without the helper the worker picks articles the way it always did.
+    }
 }
 if (!function_exists('konvo_model_for_task')) {
     function konvo_model_for_task(string $task, array $ctx = array()): string
@@ -93,10 +107,50 @@ function library_save_seen(array $seen): void
     @file_put_contents(library_state_path(), json_encode($clean, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 }
 
+/**
+ * Spot the Bug owns the one JavaScript topic a day, so the library worker
+ * shares articles on everything else, and favors the topic areas the forum
+ * wants more of: algorithms and data structures, product, and design.
+ *
+ * 1. An unseen article from one of those sections.
+ * 2. Any other unseen article that isn't JavaScript.
+ * 3. Any article that isn't JavaScript, even one shared before.
+ *
+ * Without the mix helper it falls back to the original random pick.
+ */
 function library_pick_article(array $links, array $seen): ?array
 {
     if ($links === array()) return null;
     shuffle($links);
+    if (function_exists('konvo_mix_article_is_js') && function_exists('konvo_mix_article_section')) {
+        $preferred = array('data_structures_algorithms', 'sorts', 'product_development', 'design', 'ai');
+        $unseenOther = null;
+        $any = null;
+        foreach ($links as $item) {
+            if (!is_array($item)) continue;
+            $url = trim((string)($item['url'] ?? ''));
+            $title = trim((string)($item['title'] ?? ''));
+            if ($url === '' || $title === '') continue;
+            $section = konvo_mix_article_section($url);
+            if ($section === '' || konvo_mix_article_is_js($url, $title)) continue;
+            $item['mix_section'] = $section;
+            if (!isset($seen[$url])) {
+                if (in_array($section, $preferred, true)) {
+                    $item['mix_tier'] = 1;
+                    return $item;
+                }
+                if ($unseenOther === null) {
+                    $unseenOther = $item;
+                    $unseenOther['mix_tier'] = 2;
+                }
+            }
+            if ($any === null) {
+                $any = $item;
+                $any['mix_tier'] = 3;
+            }
+        }
+        return $unseenOther ?? $any;
+    }
     foreach ($links as $item) {
         if (!is_array($item)) continue;
         $url = trim((string)($item['url'] ?? ''));
@@ -363,41 +417,9 @@ function library_fallback_blurb(array $article): string
 
 function library_post_topic(string $botUsername, string $title, string $raw, int $categoryId): array
 {
-    if (!function_exists('curl_init')) {
-        return array('ok' => false, 'status' => 0, 'error' => 'curl_init unavailable', 'body' => array(), 'raw' => '');
-    }
-    $payload = array(
-        'title' => $title,
-        'raw' => $raw,
-        'category' => $categoryId,
-    );
-
-    $ch = curl_init(rtrim(KONVO_BASE_URL, '/') . '/posts.json');
-    curl_setopt_array($ch, array(
-        CURLOPT_POST => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 35,
-        CURLOPT_HTTPHEADER => array(
-            'Content-Type: application/json',
-            'Api-Key: ' . KONVO_API_KEY,
-            'Api-Username: ' . $botUsername,
-        ),
-        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES),
-    ));
-
-    $body = curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $err = curl_error($ch);
-    curl_close($ch);
-    $decoded = json_decode((string)$body, true);
-
-    return array(
-        'ok' => ($err === '' && $status >= 200 && $status < 300 && is_array($decoded)),
-        'status' => $status,
-        'error' => $err,
-        'body' => is_array($decoded) ? $decoded : array(),
-        'raw' => (string)$body,
-    );
+    return konvo_community_write(rtrim(KONVO_BASE_URL, '/') . '/posts.json', [
+        'Content-Type: application/json', 'Api-Key: ' . KONVO_API_KEY, 'Api-Username: ' . $botUsername,
+    ], ['title' => (string)$title, 'raw' => (string)$raw, 'category' => (int)$categoryId]);
 }
 
 $providedKey = isset($_GET['key']) ? (string)$_GET['key'] : '';
@@ -436,6 +458,15 @@ if (!is_array($links) || $links === array()) {
 $seen = library_load_seen();
 $article = library_pick_article($links, $seen);
 if (!is_array($article)) {
+    if (function_exists('konvo_mix_article_is_js')) {
+        library_out(200, array(
+            'ok' => true,
+            'posted' => false,
+            'reason' => 'no_non_js_article',
+            'hint' => 'Spot the Bug covers JavaScript; the library worker only shares other articles.',
+            'source_count' => count($links),
+        ));
+    }
     library_out(500, array('ok' => false, 'error' => 'Could not pick a kirupa.com article.'));
 }
 
@@ -468,8 +499,12 @@ if ($dryRun) {
             'title' => (string)($article['title'] ?? ''),
             'url' => $postUrl,
             'source_url' => $sourceUrl,
+            'section' => (string)($article['mix_section'] ?? ''),
+            'pick_tier' => (int)($article['mix_tier'] ?? 0),
+            'is_js' => function_exists('konvo_mix_article_is_js') ? konvo_mix_article_is_js($sourceUrl, (string)($article['title'] ?? '')) : null,
         ),
         'source_count' => count($links),
+        'topic_mix' => function_exists('konvo_mix_status') ? konvo_mix_status() : null,
     ));
 }
 
@@ -492,6 +527,10 @@ $topicUrl = rtrim(KONVO_BASE_URL, '/') . '/t/' . $topicId . '/' . $postNumber;
 if ($sourceUrl !== '') {
     $seen[$sourceUrl] = time();
     library_save_seen($seen);
+}
+if (function_exists('konvo_mix_record')) {
+    $mixKind = (function_exists('konvo_mix_article_is_js') && konvo_mix_article_is_js($sourceUrl, (string)($article['title'] ?? ''))) ? 'js' : 'non_js';
+    konvo_mix_record('kirupabot_library', $mixKind, $topicId, $title, array('section' => (string)($article['mix_section'] ?? '')));
 }
 
 library_out(200, array(

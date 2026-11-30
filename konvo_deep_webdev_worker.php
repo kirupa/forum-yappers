@@ -10,10 +10,14 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/konvo_anthropic_client.php';
+require_once __DIR__ . '/kirupabot/openai_client.php';
 
 header('Content-Type: application/json; charset=utf-8');
 require_once __DIR__ . '/kirupa_article_helper.php';
+// Direct OpenAI calls below are written to the AI spending ledger (/dashboard/chat.htm#ai).
+if (is_file(__DIR__ . '/kirupabot/ai_usage.php')) {
+    require_once __DIR__ . '/kirupabot/ai_usage.php';
+}
 require_once __DIR__ . '/konvo_signature_helper.php';
 $konvoModelRouter = __DIR__ . '/konvo_model_router.php';
 if (is_file($konvoModelRouter)) {
@@ -22,13 +26,14 @@ if (is_file($konvoModelRouter)) {
 if (!function_exists('konvo_model_for_task')) {
     function konvo_model_for_task(string $task, array $ctx = array()): string
     {
-        return 'claude-opus-5';
+        return 'gpt-5.4';
     }
 }
 
 if (!defined('KONVO_BASE_URL')) define('KONVO_BASE_URL', 'https://forum.kirupa.com');
 if (!defined('KONVO_API_KEY')) define('KONVO_API_KEY', trim((string)getenv('DISCOURSE_API_KEY')));
 if (!defined('KONVO_SECRET')) define('KONVO_SECRET', trim((string)getenv('DISCOURSE_WEBHOOK_SECRET')));
+if (!defined('KONVO_OPENAI_API_KEY')) define('KONVO_OPENAI_API_KEY', trim(kirupa_openai_setting('OPENAI_API_KEY')));
 if (!defined('KONVO_CATEGORY_ID')) define('KONVO_CATEGORY_ID', 42);
 if (!defined('KONVO_WEBDEV_CATEGORY_ID')) define('KONVO_WEBDEV_CATEGORY_ID', 42);
 
@@ -572,26 +577,124 @@ function fetch_json_url($url, $headers)
     return array('ok' => is_array($decoded), 'status' => 200, 'error' => '', 'json' => is_array($decoded) ? $decoded : array());
 }
 
-function deep_llm_chat_json($messages, $temperature = 0.8, $maxTokens = 1200, $task = 'deep_question')
+function deep_openai_chat_json($messages, $temperature = 0.8, $maxTokens = 1200, $task = 'deep_question')
 {
-    $started = microtime(true);
-    $res = konvo_anthropic_chat_json(array(
+    if (KONVO_OPENAI_API_KEY === '') {
+        return array('ok' => false, 'error' => 'OPENAI_API_KEY missing.');
+    }
+    if (!function_exists('curl_init')) {
+        return array('ok' => false, 'error' => 'curl_init unavailable.');
+    }
+
+    $payload = array(
         'model' => konvo_model_for_task((string)$task, array('technical' => true)),
         'messages' => is_array($messages) ? $messages : array(),
         'temperature' => (float)$temperature,
-        'max_tokens' => max(300, (int)$maxTokens),
-    ), 60);
+        'max_completion_tokens' => max(300, (int)$maxTokens),
+    );
 
-    $status = (int)($res['status'] ?? 0);
-    $meta = array('http_status' => $status, 'total_time' => round(microtime(true) - $started, 3));
+    if (function_exists('konvo_with_conceptual_rule')) $payload = konvo_with_conceptual_rule($payload);
+    $aiResult = kirupa_openai_request($payload, 45);
+    $raw = $aiResult['raw'];
+    $status = $aiResult['status'];
+    $err = $aiResult['error'];
+    $errno = 0;
+    $info = array();
 
-    if (!($res['ok'] ?? false)) {
-        return array('ok' => false, 'error' => (string)($res['error'] ?? 'Claude request failed'), 'status' => $status, 'meta' => $meta);
+    if ($raw === false || $err !== '') {
+        $meta = array(
+            'curl_errno' => (int)$errno,
+            'http_status' => $status,
+            'primary_ip' => isset($info['primary_ip']) ? (string)$info['primary_ip'] : '',
+            'namelookup_time' => isset($info['namelookup_time']) ? (float)$info['namelookup_time'] : 0.0,
+            'connect_time' => isset($info['connect_time']) ? (float)$info['connect_time'] : 0.0,
+            'appconnect_time' => isset($info['appconnect_time']) ? (float)$info['appconnect_time'] : 0.0,
+            'total_time' => isset($info['total_time']) ? (float)$info['total_time'] : 0.0,
+        );
+        return array('ok' => false, 'error' => 'OpenAI request failed: ' . $err, 'status' => $status, 'meta' => $meta);
     }
 
-    $content = trim((string)($res['body']['choices'][0]['message']['content'] ?? ''));
+    $decoded = json_decode((string)$raw, true);
+    if (!is_array($decoded)) {
+        return array(
+            'ok' => false,
+            'error' => 'OpenAI response was not valid JSON',
+            'status' => $status,
+            'meta' => array(
+                'curl_errno' => (int)$errno,
+                'http_status' => $status,
+                'raw_head' => substr((string)$raw, 0, 260),
+            ),
+        );
+    }
+    if (isset($decoded['error']) && is_array($decoded['error'])) {
+        $apiMsg = trim((string)($decoded['error']['message'] ?? 'OpenAI API returned an error.'));
+        return array(
+            'ok' => false,
+            'error' => 'OpenAI API error: ' . $apiMsg,
+            'status' => $status,
+            'meta' => array(
+                'curl_errno' => (int)$errno,
+                'http_status' => $status,
+                'error_type' => (string)($decoded['error']['type'] ?? ''),
+                'error_code' => (string)($decoded['error']['code'] ?? ''),
+            ),
+        );
+    }
+
+    $content = '';
+    if (isset($decoded['choices'][0]['message']['content'])) {
+        $msgContent = $decoded['choices'][0]['message']['content'];
+        if (is_string($msgContent)) {
+            $content = trim($msgContent);
+        } elseif (is_array($msgContent)) {
+            $parts = array();
+            foreach ($msgContent as $part) {
+                if (is_string($part)) {
+                    $s = trim($part);
+                    if ($s !== '') $parts[] = $s;
+                    continue;
+                }
+                if (!is_array($part)) continue;
+                if (isset($part['text']) && is_string($part['text'])) {
+                    $s = trim((string)$part['text']);
+                    if ($s !== '') $parts[] = $s;
+                    continue;
+                }
+                if (isset($part['text']['value']) && is_string($part['text']['value'])) {
+                    $s = trim((string)$part['text']['value']);
+                    if ($s !== '') $parts[] = $s;
+                    continue;
+                }
+            }
+            $content = trim(implode("\n", $parts));
+        }
+    }
+    if ($content === '' && isset($decoded['output_text']) && is_string($decoded['output_text'])) {
+        $content = trim((string)$decoded['output_text']);
+    }
+    if ($content === '' && isset($decoded['choices'][0]['text']) && is_string($decoded['choices'][0]['text'])) {
+        $content = trim((string)$decoded['choices'][0]['text']);
+    }
     if ($content === '') {
-        return array('ok' => false, 'error' => 'Claude returned empty content', 'status' => $status, 'meta' => $meta);
+        $refusal = '';
+        if (isset($decoded['choices'][0]['message']['refusal']) && is_string($decoded['choices'][0]['message']['refusal'])) {
+            $refusal = trim((string)$decoded['choices'][0]['message']['refusal']);
+        }
+        return array(
+            'ok' => false,
+            'error' => $refusal !== '' ? ('OpenAI refusal: ' . $refusal) : 'OpenAI response format error',
+            'status' => $status,
+            'meta' => array(
+                'curl_errno' => (int)$errno,
+                'http_status' => $status,
+                'raw_keys' => implode(',', array_keys($decoded)),
+            ),
+        );
+    }
+
+    if ($content === '') {
+        return array('ok' => false, 'error' => 'OpenAI returned empty content', 'status' => $status, 'meta' => array('curl_errno' => (int)$errno));
     }
 
     $json = json_decode($content, true);
@@ -604,10 +707,14 @@ function deep_llm_chat_json($messages, $temperature = 0.8, $maxTokens = 1200, $t
         }
     }
     if (!is_array($json)) {
-        return array('ok' => false, 'error' => 'Claude content JSON parse failed', 'status' => $status, 'raw_content' => $content, 'meta' => $meta);
+        return array('ok' => false, 'error' => 'OpenAI content JSON parse failed', 'status' => $status, 'raw_content' => $content, 'meta' => array('curl_errno' => (int)$errno));
     }
 
-    return array('ok' => true, 'json' => $json, 'status' => $status, 'meta' => $meta);
+    return array('ok' => true, 'json' => $json, 'status' => $status, 'meta' => array(
+        'curl_errno' => (int)$errno,
+        'http_status' => $status,
+        'total_time' => isset($info['total_time']) ? (float)$info['total_time'] : 0.0,
+    ));
 }
 
 function deep_recent_titles_for_prompt($forumRecentTitles, $recentQuestionTitles, $maxItems = 28)
@@ -657,8 +764,8 @@ function deep_bot_question_persona($bot)
 
 function deep_generate_single_live_question($forumRecentTitles, $recentQuestionTitles, $preferCoding = true, $bot = array(), $shapeOverride = '')
 {
-    if (KONVO_ANTHROPIC_API_KEY === '') {
-        return array('ok' => false, 'error' => 'ANTHROPIC_API_KEY missing', 'meta' => array());
+    if (KONVO_OPENAI_API_KEY === '') {
+        return array('ok' => false, 'error' => 'OPENAI_API_KEY missing', 'meta' => array());
     }
 
     $recent = deep_recent_titles_for_prompt($forumRecentTitles, $recentQuestionTitles, 28);
@@ -712,7 +819,8 @@ function deep_generate_single_live_question($forumRecentTitles, $recentQuestionT
         . "9) No signature line. No mentions. No headings. No bullet lists.\n"
         . "10) Avoid formulaic closers like \"Curious to hear your thoughts.\".\n"
         . "11) Keep total length around 45-110 words.\n"
-        . "12) No mention of being a bot.\n\n"
+        . "12) No mention of being a bot.\n"
+        . "13) Keep it conceptual. A code block may be shown for people to read, but never ask readers to write, rewrite, implement, or paste code. Ask what, why, or which, not \"how would you build\".\n\n"
         . "Title rules:\n"
         . "- If question_type is easy_code or deep, title must be a concise, complete thought ending with \"?\".\n"
         . "- If question_type is snippet_share, title must be a concise, complete thought and must NOT end with \"?\".\n"
@@ -764,7 +872,7 @@ function deep_generate_single_live_question($forumRecentTitles, $recentQuestionT
             . "Rejected in prior attempts this run (do not repeat):\n"
             . $attemptBlock;
 
-        $res = deep_llm_chat_json(
+        $res = deep_openai_chat_json(
             array(
                 array('role' => 'system', 'content' => $system),
                 array('role' => 'user', 'content' => $user),
@@ -791,6 +899,12 @@ function deep_generate_single_live_question($forumRecentTitles, $recentQuestionT
 
         $candidateTitle = (string)($san['title'] ?? '');
         $candidateBlob = $candidateTitle . "\n" . (string)($san['raw'] ?? '');
+        if (function_exists('konvo_text_asks_for_code') && konvo_text_asks_for_code($candidateBlob) !== '') {
+            $attemptRejects[] = $candidateTitle;
+            if (count($attemptRejects) > 12) $attemptRejects = array_slice($attemptRejects, -12);
+            $lastErr = 'Generated question asked readers to write code.';
+            continue;
+        }
         if (title_too_similar_to_recent($candidateTitle, $recent) || title_hits_recent_hotspot($candidateTitle, $recent)) {
             $attemptRejects[] = $candidateTitle;
             if (count($attemptRejects) > 12) $attemptRejects = array_slice($attemptRejects, -12);
@@ -870,8 +984,8 @@ function deep_sanitize_generated_question($item, $isCoding)
 
 function deep_generate_llm_question_pool($forumRecentTitles, $recentQuestionTitles, $codingCount = 18, $conceptCount = 5)
 {
-    if (KONVO_ANTHROPIC_API_KEY === '') {
-        return array('coding' => array(), 'concept' => array(), 'error' => 'ANTHROPIC_API_KEY missing', 'error_meta' => array());
+    if (KONVO_OPENAI_API_KEY === '') {
+        return array('coding' => array(), 'concept' => array(), 'error' => 'OPENAI_API_KEY missing', 'error_meta' => array());
     }
 
     $recentTitles = array();
@@ -924,7 +1038,7 @@ function deep_generate_llm_question_pool($forumRecentTitles, $recentQuestionTitl
         . "Recent titles to avoid:\n"
         . $recentTitlesBlock;
 
-    $res = deep_llm_chat_json(
+    $res = deep_openai_chat_json(
         array(
             array('role' => 'system', 'content' => $system),
             array('role' => 'user', 'content' => $user),
@@ -1134,36 +1248,36 @@ function build_llms_seed_questions($maxItems = 36)
 
         $titleTemplates = array(
             'What tradeoff stands out in ' . $safeShort,
-            'How would you apply ' . $safeShort . ' in production',
+            'What matters most when ' . $safeShort . ' meets production',
             'What would you challenge first in ' . $safeShort,
         );
         if ($track === 'animation_pixelart') {
             $titleTemplates = array(
-                'How would you animate ' . $safeShort . ' without frame jitter',
+                'What causes frame jitter in ' . $safeShort,
                 'What rendering tradeoff matters most in ' . $safeShort,
                 'Where would pixel fidelity break first in ' . $safeShort,
             );
         } elseif ($track === 'algorithms') {
             $titleTemplates = array(
                 'Which algorithmic tradeoff matters most in ' . $safeShort,
-                'How would you optimize ' . $safeShort . ' without overfitting',
+                'Which optimization in ' . $safeShort . ' is actually worth it',
                 'What complexity pitfall appears first in ' . $safeShort,
             );
         } elseif ($track === 'data_structures') {
             $titleTemplates = array(
                 'Which data structure choice is critical in ' . $safeShort,
-                'How would you model ' . $safeShort . ' for scale',
+                'What changes about ' . $safeShort . ' at scale',
                 'Where does structure choice break first in ' . $safeShort,
             );
         } elseif ($track === 'system_design') {
             $titleTemplates = array(
-                'How would you design ' . $safeShort . ' for reliability',
+                'What makes ' . $safeShort . ' reliable',
                 'What system design tradeoff defines ' . $safeShort,
                 'Where would ' . $safeShort . ' fail first under load',
             );
         } elseif ($track === 'product_management') {
             $titleTemplates = array(
-                'How would you prioritize around ' . $safeShort,
+                'What should come first in ' . $safeShort,
                 'What product metric best captures success in ' . $safeShort,
                 'Which product tradeoff is hardest in ' . $safeShort,
             );
@@ -1175,15 +1289,15 @@ function build_llms_seed_questions($maxItems = 36)
         $seen[$k] = true;
 
         $rawTemplates = array(
-            "This kirupa.com topic caught my eye:\n\n{$srcUrl}\n\nWhat is the biggest implementation tradeoff here, and how would you handle it in a real project?",
+            "This kirupa.com topic caught my eye:\n\n{$srcUrl}\n\nWhat is the biggest tradeoff here, and why does it matter in a real project?",
             "Using this kirupa.com article as a starting point:\n\n{$srcUrl}\n\nWhat part would you keep exactly as-is, and what would you redesign for long-term maintainability?",
             "I want practical takes on this kirupa.com topic:\n\n{$srcUrl}\n\nWhat is the first decision you would make differently after seeing this in production?",
         );
         if ($track === 'animation_pixelart') {
             $rawTemplates = array(
-                "This kirupa.com topic looks relevant to animation/pixel-art work:\n\n{$srcUrl}\n\nWhat implementation choice would matter most for smooth motion and crisp rendering in production?",
-                "Using this kirupa.com topic as context:\n\n{$srcUrl}\n\nHow would you balance animation smoothness, draw-call cost, and pixel fidelity in a real app?",
-                "Pulled from kirupa.com:\n\n{$srcUrl}\n\nWhat is the first rendering or timing bug you would expect, and how would you prevent it?",
+                "This kirupa.com topic looks relevant to animation/pixel-art work:\n\n{$srcUrl}\n\nWhich choice matters most for smooth motion and crisp rendering, and why?",
+                "Using this kirupa.com topic as context:\n\n{$srcUrl}\n\nWhen animation smoothness, draw-call cost, and pixel fidelity pull against each other, which one would you protect first, and why?",
+                "Pulled from kirupa.com:\n\n{$srcUrl}\n\nWhat is the first rendering or timing bug you would expect, and why does it happen?",
             );
         }
 
@@ -1277,19 +1391,19 @@ function build_stackoverflow_seed_questions($maxItems = 30)
         if ($core === '') continue;
 
         $titleTemplates = array(
-            'How would you answer this Stack Overflow classic today',
+            'Why does this Stack Overflow classic keep coming up',
             'What is your production take on ' . $core,
             'Where does this common pattern fail in real code',
         );
         if ($track === 'animation_pixelart') {
             $titleTemplates = array(
-                'How would you solve this animation bug in production',
-                'What is your modern pixel-art rendering fix for this case',
+                'What is really causing this animation bug',
+                'Why does this pixel-art rendering case look wrong',
                 'Where does this sprite or canvas pattern break first',
             );
         } elseif ($track === 'algorithms') {
             $titleTemplates = array(
-                'How do you choose the right algorithmic approach here',
+                'Which algorithmic approach fits here, and why',
                 'What is the practical complexity tradeoff in ' . $core,
                 'Which edge case breaks this algorithm first',
             );
@@ -1297,17 +1411,17 @@ function build_stackoverflow_seed_questions($maxItems = 30)
             $titleTemplates = array(
                 'Which data structure would you choose for this case',
                 'What structure tradeoff is hidden in ' . $core,
-                'How would you model this without overengineering',
+                'What is the simplest model that still fits this case',
             );
         } elseif ($track === 'system_design') {
             $titleTemplates = array(
                 'What is your system design answer to this classic problem',
-                'How would you scale this design without losing correctness',
+                'What breaks first when this design has to scale',
                 'Which reliability tradeoff is most important here',
             );
         } elseif ($track === 'product_management') {
             $titleTemplates = array(
-                'How would you prioritize this product problem in practice',
+                'What should come first in this product problem',
                 'What KPI would you use for this kind of decision',
                 'Which product tradeoff matters most in this scenario',
             );
@@ -1319,15 +1433,15 @@ function build_stackoverflow_seed_questions($maxItems = 30)
         $seen[$k] = true;
 
         $rawTemplates = array(
-            "This Stack Overflow question shows up constantly:\n\n{$srcUrl}\n\nHow would you answer it for production code in 2026, including the caveat most people miss?",
-            "Pulled from common Stack Overflow threads:\n\n{$srcUrl}\n\nWhat is your modern answer, and where does the usual advice break down at scale?",
-            "I want a practical take on this Stack Overflow classic:\n\n{$srcUrl}\n\nWhat would your team standard be for this issue and why?",
+            "This Stack Overflow question shows up constantly:\n\n{$srcUrl}\n\nWhy does it trip people up, and what is the caveat most answers miss?",
+            "Pulled from common Stack Overflow threads:\n\n{$srcUrl}\n\nWhere does the usual advice break down at scale, and why?",
+            "I want a practical take on this Stack Overflow classic:\n\n{$srcUrl}\n\nWhich of the usual answers holds up best, and why?",
         );
         if ($track === 'animation_pixelart') {
             $rawTemplates = array(
-                "This animation/pixel-art Stack Overflow question appears often:\n\n{$srcUrl}\n\nWhat is your production answer now, and which rendering/timing caveat is usually missed?",
-                "Pulled from common sprite/canvas questions:\n\n{$srcUrl}\n\nWhat implementation standard would your team adopt to avoid jitter, blur, or frame drift?",
-                "I want a practical animation-focused take on this classic:\n\n{$srcUrl}\n\nWhat would you change first for smooth motion and crisp pixels in real browsers?",
+                "This animation/pixel-art Stack Overflow question appears often:\n\n{$srcUrl}\n\nWhich rendering or timing caveat is usually missed here, and why does it matter?",
+                "Pulled from common sprite/canvas questions:\n\n{$srcUrl}\n\nWhat actually causes the jitter, blur, or frame drift in cases like this?",
+                "I want a practical animation-focused take on this classic:\n\n{$srcUrl}\n\nWhat matters most for smooth motion and crisp pixels in real browsers, and why?",
             );
         }
         $raw = $rawTemplates[$seed % count($rawTemplates)];
@@ -1655,15 +1769,15 @@ function pick_question($deepQuestions, $easyCodeQuestions)
             $lu = trim((string)($link['url'] ?? ''));
             if ($lt !== '' && $lu !== '') {
                 $templates = array(
-                    'How would you solve this architecture tradeoff',
+                    'Which side of this architecture tradeoff wins',
                     'What is the practical frontend strategy here',
-                    'How would you ship this without long term debt',
+                    'Where does long term debt hide in this',
                     'What implementation pitfalls would you watch first',
                 );
                 $title = $templates[mt_rand(0, count($templates) - 1)];
                 return array(
                     'title' => $title,
-                    'raw' => 'Use this kirupa.com topic as a jumping-off point and discuss real implementation tradeoffs: ' . $lu . '. Focus on architecture, performance, and maintainability in production code.',
+                    'raw' => 'Use this kirupa.com topic as a jumping-off point: ' . $lu . '. Which tradeoff matters most for architecture, performance, and maintainability, and why?',
                     'question_type' => 'deep',
                     'language' => 'mixed',
                     'family' => question_family_key($title, $lu, 'mixed'),
@@ -1733,9 +1847,11 @@ function post_topic($botUsername, $title, $raw, $categoryId)
         'category' => $category,
     );
 
-    if (!function_exists('curl_init')) {
-        return array('ok' => false, 'status' => 0, 'error' => 'curl_init unavailable', 'body' => array(), 'raw' => '');
-    }
+    // Every public bot post goes through the shared publish gate (voice, budget, pile-on rules).
+    require_once __DIR__ . '/konvo_runtime.php';
+    return konvo_community_write(rtrim(KONVO_BASE_URL, '/') . '/posts.json', array(
+        'Content-Type: application/json', 'Api-Key: ' . KONVO_API_KEY, 'Api-Username: ' . $botUsername,
+    ), $payload);
 
     $ch = curl_init(rtrim(KONVO_BASE_URL, '/') . '/posts.json');
     curl_setopt_array($ch, array(
