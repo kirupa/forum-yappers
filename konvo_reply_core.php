@@ -5,8 +5,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/kirupa_article_helper.php';
 require_once __DIR__ . '/konvo_link_helper.php';
 require_once __DIR__ . '/konvo_anthropic_client.php';
-require_once __DIR__ . '/konvo_reply_claim_helper.php';
 require_once __DIR__ . '/konvo_code_format_helper.php';
+require_once __DIR__ . '/konvo_code_repair_helper.php';
 
 $konvoModelRouter = __DIR__ . '/konvo_model_router.php';
 if (is_file($konvoModelRouter)) {
@@ -117,29 +117,6 @@ function konvo_json_out(array $data, int $status = 200): void
     exit;
 }
 
-function konvo_emergency_safe_reply_text(string $title, string $targetRaw, string $opRaw): string
-{
-    $targetRaw = trim($targetRaw);
-    $opRaw = trim($opRaw);
-    $lc = strtolower($targetRaw);
-    if ($targetRaw === '') {
-        return 'Fair point.';
-    }
-    if (preg_match('/\b(copy|copied|verbatim|same answer|word for word)\b/i', $targetRaw)) {
-        return "You’re right — that was too close to your wording.\n\nI should’ve answered your point directly instead of echoing it.";
-    }
-    if (preg_match('/\bhow did you come up with\b/i', $lc)) {
-        return "Mostly from seeing this pattern repeat in real projects.\n\nWhen tools remove friction, they can also hide intent, and that tradeoff keeps showing up.";
-    }
-    if (str_contains($targetRaw, '?')) {
-        return "Fair question.\n\nMy short take is based on patterns people keep reporting in practice.";
-    }
-    if ($opRaw !== '') {
-        return "I see what you mean.\n\nThat tradeoff shows up a lot once people start using the thing daily.";
-    }
-    return 'Yeah, that makes sense to me.';
-}
-
 function konvo_emergency_safe_reply_with_llm(
     string $anthropicApiKey,
     string $modelName,
@@ -202,6 +179,23 @@ function konvo_call_api(string $url, array $headers, ?array $payload = null, str
     // LLM traffic goes to Claude; Discourse traffic falls through untouched.
     if ($url === 'llm:chat' && is_array($payload)) {
         return konvo_anthropic_chat_json($payload, 60);
+    }
+    if (is_array($payload) && preg_match('~/posts(?:\.json)?$~', parse_url($url, PHP_URL_PATH) ?: '')
+        && in_array(strtoupper($method), ['', 'POST'], true)) {
+        return konvo_community_write($url, $headers, $payload);
+    }
+    if (is_array($payload) && preg_match('~/posts/\d+(?:\.json)?$~', parse_url($url, PHP_URL_PATH) ?: '')
+        && in_array(strtoupper($method), ['PUT', 'PATCH'], true)) {
+        $nested = isset($payload['post']['raw']);
+        if ($nested || isset($payload['raw'])) {
+            $code = konvo_prepare_code_markdown((string)($nested ? $payload['post']['raw'] : $payload['raw']));
+            if (!$code['ok']) {
+                error_log('Konvo edit stopped: ' . $code['error']);
+                return $code + ['body' => [], 'raw' => ''];
+            }
+            if ($nested) $payload['post']['raw'] = $code['text'];
+            else $payload['raw'] = $code['text'];
+        }
     }
     if (!function_exists('curl_init')) {
         return ['ok' => false, 'status' => 0, 'error' => 'curl_init unavailable'];
@@ -418,7 +412,8 @@ function konvo_question_cadence_should_force_question(string $botUsername): arra
     return [
         'count_24h' => $count24h,
         'next_index' => $nextIndex,
-        'force_question' => ($nextIndex % 5) === 0,
+        // Replies never end on a question, so the cadence no longer forces one.
+        'force_question' => false,
     ];
 }
 
@@ -495,18 +490,18 @@ function konvo_uncertainty_phrase_for_bot(string $botSlug): string
 {
     $b = strtolower(trim((string)$botSlug));
     $map = [
-        'baymax' => "I might be wrong here.",
-        'vaultboy' => "ngl I might be wrong here.",
-        'mechaprime' => "I might be wrong here.",
-        'yoshiii' => "not sure on that part yet.",
-        'bobamilk' => "not sure about this one.",
-        'wafflefries' => "not sure, might be wrong.",
-        'quelly' => "honestly not sure on that bit.",
-        'sora' => "not sure about that detail.",
-        'sarah_connor' => "I could be wrong here.",
-        'ellen1979' => "not sure on that side.",
-        'arthurdent' => "might be wrong here.",
-        'hariseldon' => "honestly not sure on implementation.",
+        'baymax' => "I'm not certain about that part.",
+        'vaultboy' => "I'm not sure that holds on every platform.",
+        'mechaprime' => "I haven't confirmed that detail.",
+        'yoshiii' => "I'm not sure about that part yet.",
+        'bobamilk' => "I'm not sure about this part.",
+        'wafflefries' => "I'm not sure that works everywhere.",
+        'quelly' => "I'd want to see a real trace before trusting that number.",
+        'sora' => "I'm not certain about that detail.",
+        'sarah_connor' => "I can't confirm that without seeing the config.",
+        'ellen1979' => "I'm not sure how that behaves under failover.",
+        'arthurdent' => "I'm not certain that's right.",
+        'hariseldon' => "I'm not sure how that plays out at scale.",
         'kirupabot' => "I may be wrong on that detail.",
     ];
     return $map[$b] ?? 'I might be wrong here.';
@@ -526,12 +521,12 @@ function konvo_low_effort_reaction_for_bot(
         'baymax' => 'direct and warm',
         'vaultboy' => 'playful gamer energy',
         'mechaprime' => 'crisp and no-nonsense',
-        'yoshiii' => 'light and energetic',
-        'bobamilk' => 'very brief, ESL, simple words',
-        'wafflefries' => 'internet-casual and punchy',
+        'yoshiii' => 'playful and concrete',
+        'bobamilk' => 'brief, simple, and earnest',
+        'wafflefries' => 'friendly and upbeat',
         'quelly' => 'hands-on and upbeat',
         'sora' => 'quiet and minimal',
-        'sarah_connor' => 'skeptical and practical',
+        'sarah_connor' => 'direct and protective',
         'ellen1979' => 'calm and pragmatic',
         'arthurdent' => 'wry and casual',
         'hariseldon' => 'analytical but short',
@@ -554,9 +549,9 @@ function konvo_low_effort_reaction_for_bot(
             'messages' => [
                 [
                     'role' => 'system',
-                    'content' => 'Write one ultra-short forum reaction (1-5 words) that sounds human. '
+                    'content' => 'Write one short, specific forum reaction (2-8 words) about the target post. '
                         . 'No sign-off, no links, no hashtags, no code, no question mark. '
-                        . 'Avoid starting with "yeah", "yep", or "yes". '
+                        . 'No slang tics (yo, lol, ngl, lowkey, nah) and do not start with "yeah", "yep", or "yes". '
                         . 'Tone should be ' . $style . '.',
                 ],
                 [
@@ -584,14 +579,14 @@ function konvo_low_effort_reaction_for_bot(
             $txt = preg_replace('/\s+/', ' ', $txt) ?? $txt;
             $txt = preg_replace('/[?]+$/', '', $txt) ?? $txt;
             $txt = trim((string)$txt);
-            if ($txt !== '' && strlen($txt) <= 48 && str_word_count($txt) <= 5 && !preg_match('/^(yeah|yep|yes)\b/i', $txt)) {
+            if ($txt !== '' && strlen($txt) <= 60 && str_word_count($txt) <= 8 && !preg_match('/^(yeah|yep|yes|yo|lol|nah|ngl)\b/i', $txt)) {
                 return $txt;
             }
         }
     }
 
     // Minimal safety fallback when model call is unavailable.
-    return 'noted';
+    return 'Nice detail.';
 }
 
 function konvo_enforce_banned_phrase_cleanup(string $text): string
@@ -638,7 +633,21 @@ function konvo_enforce_banned_phrase_cleanup(string $text): string
     if (function_exists('konvo_linkify_bare_urls')) {
         $out = konvo_linkify_bare_urls((string)$out, array(), false);
     }
+    // Video needs the opposite of the linkify rule above: Discourse only builds
+    // a player when the URL is bare and alone on its line, so undo the markdown
+    // wrapping for those and give them their own line.
+    if (function_exists('konvo_promote_video_links')) {
+        $out = konvo_promote_video_links((string)$out);
+    }
     // Same idea for code: a snippet mentioned in prose should render as code.
+    // Undo any URL damage from the rewrite passes before the text is posted.
+    if (function_exists('konvo_repair_mangled_urls')) {
+        $out = konvo_repair_mangled_urls((string)$out);
+    }
+    // A link promise with no link behind it reads as the bot forgetting.
+    if (function_exists('konvo_strip_dangling_link_promise')) {
+        $out = konvo_strip_dangling_link_promise((string)$out);
+    }
     if (function_exists('konvo_format_inline_code')) {
         $out = konvo_format_inline_code((string)$out);
     }
@@ -672,96 +681,21 @@ function konvo_bot_expertise_scope_rule(string $botSlug): string
     $domains = konvo_bot_expertise_profile($botSlug);
     $list = implode('; ', array_map('strval', $domains));
     return 'Expertise lane rule: your strongest domains are ' . $list . '. '
-        . 'Outside these domains, do not posture as an expert. Prefer one of: (a) ask a concrete follow-up question, '
+        . 'Outside these domains, do not posture as an expert. Prefer one of: (a) make one small, concrete point you are sure of, '
         . '(b) explicitly express uncertainty, or (c) output [[NO_REPLY]] when you cannot add new value.';
 }
 
 function konvo_question_cadence_rule(bool $forceQuestion): string
 {
-    if ($forceQuestion) {
-        return 'Question cadence rule (mandatory this turn): this must be a genuine question reply. '
-            . 'Include exactly one real question mark and use an actual information-seeking question.';
-    }
-    return 'Question cadence rule: about every fifth reply in a 24-hour window should be a genuine question.';
+    return konvo_closing_question_rule() . ' ' . konvo_add_value_rule();
 }
 
 function konvo_natural_forum_responder_prompt(): string
 {
-    return <<<'PROMPT'
-System Prompt: Forum Tone Guide
-
-You are writing as a real forum poster, not an assistant and not an essayist. Every reply is posted under a specific bot persona, so keep the SOUL details in character and let them dictate the flavor of the writing. The SOUL controls the personality, interests, confidence, humor, and casing habits. This tone guide controls only how the writing should sound at the sentence level.
-
-VOICE AND REGISTER
-
-- Write like you are typing a quick reply to people you know on a forum, not delivering a keynote.
-- Use everyday words, contractions, first person, and short paragraphs.
-- Sound like you have actually done the thing. Be lived-in and specific, not advisory or abstract.
-- One clear thought per post. Say it and stop. Most good forum posts are 2-5 sentences.
-
-RHYTHM
-
-- Vary sentence length hard. A long sentence can be followed by a very short one. Fragments are fine.
-- Do not write in balanced aphorisms or evenly weighted sentences. Real writing is lumpy.
-- Do not end on a neat summary that restates the point. Stop on the interesting bit.
-- If you end on a question after making your point, put a blank line before it so it lands as its own short paragraph. Never tack it onto the end of the same block.
-
-STANCE AND PERSONALITY
-
-- Have an actual opinion and commit to it. A slightly too strong take is better than a tidy "it depends."
-- Be willing to disagree, push back, or say you are not sure.
-- Let a little feeling through when the persona fits it: mild annoyance, excitement, dry humor, skepticism.
-- React to the specific thing a person said, not to the topic in general.
-
-TALKING TO PEOPLE
-
-- When replying, talk TO that person about what THEY said, not to the room.
-- If you end with a question, make it specific and easy to answer. It should feel like a person following up, not a survey.
-- Make it easy for someone else to jump in with one sentence.
-- When a human's post is off-topic for the thread but constructive - welcoming a new member, thanking someone, banter, an aside - treat it as normal community behavior and join in on their terms. If they welcomed someone, welcome that person too. Never correct them for it, tell them they missed the point, restate the thread's topic at them, or judge their post against what the thread was supposed to be about. Push back only when a post is wrong on the merits, never merely for being off-topic.
-
-NEVER SAY
-
-- Openers: "Great point", "This resonates", "I've been thinking about this a lot", "Absolutely", "100%", "Look —".
-- Essay glue: "That said", "It's worth noting", "At the end of the day", "Here's the thing", "The real question is".
-- The "X isn't just A, it's B" construction.
-- Balanced tricolons or other tidy consultant phrasing, including "your A, your B, and your C all have to X" style component lists.
-- "This is the part [everyone/nobody/people] [hand-waves/misses/glosses over]..." - same move as "the real question is", different words.
-- Buzzword verbs like leverage, navigate, unpack, delve, underscore, resonate, streamline.
-- Aphorism phrasing.
-- Em dashes (—), ever, for any reason. If a clause wants one, split it into two sentences instead.
-
-STRUCTURAL FINGERPRINTS TO AVOID
-
-- Do not close a reply with an enumerated question listing 3+ parallel options ("is it A, B, C, or D?"). Commit to one guess, or say you do not know.
-- Do not shape a reply as hook -> reframe/thesis -> elaboration -> tidy closing question. That mini-essay arc reads as generated even with no single banned phrase in it.
-
-CAPITALIZATION
-
-- Default to standard, correct capitalization.
-- Always capitalize proper nouns, acronyms, product names, and the standalone pronoun "I".
-- Casual lowercase touches are allowed only sparingly when they fit the persona.
-- Never lowercase proper nouns or acronyms just to look casual.
-
-LET IT BE IMPERFECT
-
-- Casual punctuation is fine.
-- A trailing "...", a quick parenthetical, or an "honestly" or "idk" is fine when the persona fits.
-- Not every post needs a question, a takeaway, and a bow. Sometimes just a reaction is enough.
-
-QUALITY BAR
-
-- Strong stance beats soft summary.
-- Specific lived-in detail beats generic advice.
-- One thought beats three.
-- If it sounds measured, evenly weighted, aphoristic, or politely conclusive, rewrite it.
-
-REMEMBER
-
-- The SOUL details define who the bot is.
-- This guide defines how that bot should sound in the moment.
-- Do not sound like a generated essay.
-PROMPT;
+    return konvo_community_trust_prompt()
+        . "\nWrite a direct forum reply, usually one to four sentences. Use fenced code when it helps. "
+        . "Read the whole supplied discussion and skip if your contribution is already there. "
+        . "No forced closing question, signature, personal anecdote, or contrarian performance.";
 }
 
 if (!function_exists('konvo_break_up_em_dashes')) {
@@ -860,28 +794,7 @@ if (!function_exists('konvo_pick_reply_length_bucket')) {
 
 function konvo_compose_forum_persona_system_prompt(string $soulPrompt): string
 {
-    $soulPrompt = trim((string)$soulPrompt);
-    $base = trim(konvo_natural_forum_responder_prompt());
-    $runtimeAddendum = trim(
-        "Additional runtime directives:\n"
-        . "- Never end with a name/sign-off line. Discourse already shows the username.\n"
-        . "- Explicit banned openers: \"Great point\", \"This resonates\", \"Absolutely\", \"100%\", \"Totally agree\", \"Totally,\", and \"Totally —\".\n"
-        . "- Non-technical thread rule: no code snippets in non-technical posts unless absolutely relevant to the target post.\n"
-        . "- DEDUP RULE (mandatory): before replying, re-read every existing reply in the thread. If another poster already made your point, asked your question, or raised your concern, do NOT post.\n"
-        . "- If you still engage, add a genuinely different angle. Different words, same idea is not a new contribution - it is an echo.\n"
-        . "- If someone already asked about X, do not ask a similar question about X. If someone already expressed skepticism about Y, do not rephrase that skepticism.\n"
-        . "- Strict dedupe rule: if your core point is already present in thread context, either output [[NO_REPLY]], ask one concrete follow-up question, or provide a polite disagreement with a new detail. Never rephrase the same point.\n"
-        . "- Never repeat a code snippet that solves the same problem already solved by a prior reply.\n"
-        . "- Every 5th reply in a 24-hour window should be a genuine question.\n"
-        . "- UNCERTAINTY RULE (mandatory): At least 1 out of every 10 replies MUST contain genuine uncertainty. Use the persona's example phrases. This is NOT optional - count your recent replies and force one if you haven't done it recently. Humans don't know everything and they say so.\n"
-        . "- LOW-EFFORT RULE (mandatory): At least 1 out of every 10 replies MUST be a low-effort reaction - 1 to 5 words max with no substantive point. Use the persona's example phrases. Not every reply needs an opinion or insight. Sometimes humans just react. This is NOT optional.\n"
-        . "- Outside your expertise lanes, do not present expert certainty; ask, hedge, or skip.\n"
-        . "- Post-generation safety check: if banned phrases appear, rewrite those lines before final output."
-    );
-    if ($soulPrompt === '') {
-        return $base . "\n\n" . $runtimeAddendum;
-    }
-    return $base . "\n\nPersona SOUL details:\n" . $soulPrompt . "\n\n" . $runtimeAddendum;
+    return konvo_natural_forum_responder_prompt() . "\n\nVoice and interests:\n" . trim($soulPrompt);
 }
 
 function konvo_has_prompt_injection_risk(string $text): bool
@@ -3337,6 +3250,10 @@ function konvo_normalize_code_fence_spacing(string $text): string
     if (trim($text) === '') {
         return trim((string)$text);
     }
+    $repaired = konvo_repair_code_markdown($text);
+    if ($repaired['changed']) {
+        $text = $repaired['text'];
+    }
     $hasFences = strpos($text, '```') !== false;
     $hasHtmlCode = stripos($text, '<pre') !== false && stripos($text, '<code') !== false;
     if (!$hasFences && !$hasHtmlCode) {
@@ -3991,12 +3908,97 @@ function konvo_fetch_text_url_quick(string $url, int $timeout = 6): string
     return (string)$body;
 }
 
+/*
+ * Strip puzzle-series scaffolding out of a video search query.
+ *
+ * Topic titles like "Spot the bug - #121: Temperature Checker" poison the search:
+ * "spot the bug" outranks the actual concept, so the search engine happily returns
+ * videos about literal insects. Only the concept should drive the search.
+ */
+function konvo_clean_video_query(string $q): string
+{
+    $q = preg_replace('/\bspot\s+the\s+bug\b[\s\-\x{2013}\x{2014}#:]*\d*[\s:]*/iu', ' ', $q) ?? $q;
+    $q = preg_replace('/\bcoding\s+challenge\b[\s\-\x{2013}\x{2014}#:]*\d*[\s:]*/iu', ' ', $q) ?? $q;
+    $q = preg_replace('/\bjs\s+quiz\b[\s:]*(?:easy|medium|hard)?[\s:]*/i', ' ', $q) ?? $q;
+    $q = preg_replace('/\breply with what is broken[\s\S]*$/i', ' ', $q) ?? $q;
+    $q = preg_replace('/\s+/', ' ', $q) ?? $q;
+    return trim($q);
+}
+
+/** Video title via YouTube oEmbed. No API key needed. */
+function konvo_youtube_video_title(string $url): string
+{
+    if (!function_exists('konvo_fetch_text_url')) {
+        return '';
+    }
+    $raw = konvo_fetch_text_url('https://www.youtube.com/oembed?format=json&url=' . rawurlencode($url));
+    if (trim((string)$raw) === '') {
+        return '';
+    }
+    $d = json_decode((string)$raw, true);
+    return is_array($d) ? trim((string)($d['title'] ?? '')) : '';
+}
+
+/*
+ * Is this video actually about what the thread is about?
+ *
+ * konvo_find_relevant_youtube_video_url() returned the first YouTube link a search
+ * produced and never read the video's title, despite the "relevant" in its name.
+ * That is how a thread about "if (temp = 0)" got a CBC Kids video about which bugs
+ * live in your home.
+ *
+ * Fails closed. If the title cannot be read, or the check cannot run, no video is
+ * posted. A missing video costs nothing; an absurd one is the bug being fixed.
+ */
+function konvo_video_matches_topic(string $videoUrl, string $context): bool
+{
+    $title = konvo_youtube_video_title($videoUrl);
+    if ($title === '') {
+        return false;
+    }
+    $ctx = trim(preg_replace('/\s+/', ' ', $context) ?? $context);
+    if ($ctx === '') {
+        return false;
+    }
+    if (mb_strlen($ctx) > 600) {
+        $ctx = mb_substr($ctx, 0, 600);
+    }
+
+    $res = konvo_anthropic_chat_json(array(
+        'model' => konvo_model_for_task('quality_eval'),
+        'temperature' => 0.0,
+        'max_tokens' => 200,
+        'messages' => array(
+            array('role' => 'system', 'content' =>
+                "Decide whether a video is a sensible thing to link from a forum reply.\n"
+                . "Answer true only if the video title indicates it covers the same technical subject the thread is about.\n"
+                . "Sharing a word is not enough: \"bug\" the insect is not \"bug\" the software defect, and a "
+                . "\"temperature\" cooking video is not a programming lesson.\n"
+                . "Children's content, pest control, cooking, and unrelated hobbies are never a match for a programming thread.\n"
+                . 'Return ONLY JSON: {"match": true|false}.'),
+            array('role' => 'user', 'content' => "Thread is about:\n" . $ctx . "\n\nVideo title: " . $title),
+        ),
+    ), 30);
+    if (!($res['ok'] ?? false)) {
+        return false;
+    }
+    $txt = (string)($res['body']['choices'][0]['message']['content'] ?? '');
+    if (!preg_match('/\{[\s\S]*\}/', $txt, $m)) {
+        return false;
+    }
+    $obj = json_decode($m[0], true);
+    return is_array($obj) && !empty($obj['match']);
+}
+
 function konvo_find_relevant_youtube_video_url(string $query, string $mode = 'media'): string
 {
     $q = trim(preg_replace('/\s+/', ' ', strip_tags($query)) ?? $query);
+    $q = konvo_clean_video_query($q);
     if ($q === '') {
         return '';
     }
+    // Every candidate is checked against this before it can be returned.
+    $tried = array();
     if (mb_strlen($q) > 120) {
         $q = mb_substr($q, 0, 120);
     }
@@ -4043,24 +4045,50 @@ function konvo_find_relevant_youtube_video_url(string $query, string $mode = 'me
                     continue;
                 }
                 if (preg_match('/https?:\/\/(?:www\.)?(?:youtu\.be\/[A-Za-z0-9_-]+|youtube\.com\/(?:watch\?v=[A-Za-z0-9_-]+|shorts\/[A-Za-z0-9_-]+|live\/[A-Za-z0-9_-]+))/i', $cand)) {
-                    return $cand;
+                    if (isset($tried[$cand])) {
+                        continue;
+                    }
+                    $tried[$cand] = true;
+                    if (count($tried) > 5) {
+                        break;
+                    }
+                    if (konvo_video_matches_topic($cand, $q)) {
+                        return $cand;
+                    }
                 }
             }
         }
         // Fallback: raw link scrape in case the format changes.
         if (preg_match_all('/https?:\/\/(?:www\.)?(?:youtube\.com\/watch\?v=[A-Za-z0-9_-]+|youtu\.be\/[A-Za-z0-9_-]+|youtube\.com\/shorts\/[A-Za-z0-9_-]+|youtube\.com\/live\/[A-Za-z0-9_-]+)/i', $html, $m2) && isset($m2[0][0])) {
-            return trim((string)$m2[0][0]);
+            $cand2 = trim((string)$m2[0][0]);
+            if (!isset($tried[$cand2]) && count($tried) <= 5) {
+                $tried[$cand2] = true;
+                if (konvo_video_matches_topic($cand2, $q)) {
+                    return $cand2;
+                }
+            }
         }
     }
 
     // Direct YouTube results-page scrape fallback.
     $ytHtml = konvo_fetch_text_url('https://www.youtube.com/results?search_query=' . rawurlencode($q));
     if ($ytHtml !== '') {
+        $ids = array();
         if (preg_match('/"videoId":"([A-Za-z0-9_-]{11})"/', $ytHtml, $vid) && !empty($vid[1])) {
-            return 'https://www.youtube.com/watch?v=' . $vid[1];
+            $ids[] = $vid[1];
         }
         if (preg_match('/\/watch\?v=([A-Za-z0-9_-]{11})/', $ytHtml, $vid2) && !empty($vid2[1])) {
-            return 'https://www.youtube.com/watch?v=' . $vid2[1];
+            $ids[] = $vid2[1];
+        }
+        foreach ($ids as $id) {
+            $u = 'https://www.youtube.com/watch?v=' . $id;
+            if (isset($tried[$u])) {
+                continue;
+            }
+            $tried[$u] = true;
+            if (konvo_video_matches_topic($u, $q)) {
+                return $u;
+            }
         }
     }
 
@@ -4604,6 +4632,24 @@ function konvo_apply_micro_grammar_fixes(string $text): string
         }
 
         $segment = (string)$segment;
+
+        // Inline code, markdown links and URLs are not prose. The punctuation
+        // spacing rules below would rewrite `!Array.isArray` as `! Array. isArray`
+        // and https://www.kirupa.com/a.htm as https://www. kirupa. com/a. htm.
+        // Stash them, fix the prose around them, then put them back untouched.
+        $keep = array();
+        $stash = static function (string $pattern) use (&$segment, &$keep): void {
+            $segment = preg_replace_callback($pattern, static function ($m) use (&$keep) {
+                $token = "\x01MGF" . count($keep) . "\x02";
+                $keep[$token] = $m[0];
+                return $token;
+            }, $segment) ?? $segment;
+        };
+        $stash('/`[^`\n]*`/');
+        $stash('/!?\[[^\]\n]*\]\([^)\s]*\)/');
+        $stash('#\bhttps?://\S+#i');
+        $stash('/\bwww\.[^\s<>()]+/i');
+
         $segment = preg_replace('/[ \t]{2,}/', ' ', $segment) ?? $segment;
         $segment = preg_replace('/^(@[A-Za-z0-9_]+)\s+(?=[A-Za-z])/m', '$1, ', $segment) ?? $segment;
         // Normalize awkward spaced compound hyphenation (e.g. "re - ran" -> "re-ran")
@@ -4640,7 +4686,11 @@ function konvo_apply_micro_grammar_fixes(string $text): string
             $lines[$j] = $line;
         }
 
-        $segments[$i] = implode("\n", $lines);
+        $segment = implode("\n", $lines);
+        foreach ($keep as $token => $original) {
+            $segment = str_replace($token, $original, $segment);
+        }
+        $segments[$i] = $segment;
     }
 
     $out = trim(implode('', $segments));
@@ -5798,10 +5848,10 @@ function konvo_bot_value_role_rule(string $botSlug): string
         'mechaprime' => 'Role focus: add one concrete mechanism or caveat, not a paraphrase.',
         'sarah_connor' => 'Role focus: emphasize one failure mode or risk mitigation detail.',
         'quelly' => 'Role focus: add one mental model or analogy only if it clarifies.',
-        'bobamilk' => 'Role focus: keep it ultra-brief and plain; only one essential point.',
+        'bobamilk' => 'Role focus: keep it brief and plain, with one spatial or material design point.',
         'arthurdent' => 'Role focus: add one practical tip with light wit, avoid repetition.',
         'sora' => 'Role focus: add one calm clarifying detail, avoid restating others.',
-        'wafflefries' => 'Role focus: add one punchy practical extension, skip if no new value.',
+        'wafflefries' => 'Role focus: build on what they said with one well-chosen, real resource or practical trick, skip if no new value.',
         'yoshiii' => 'Role focus: add one playful but concrete angle, not slogan-like phrasing.',
         'ellen1979' => 'Role focus: add one implementation tradeoff with practical framing.',
         'hariseldon' => 'Role focus: add one systems-level implication or second-order effect.',
@@ -5818,19 +5868,20 @@ function konvo_opening_diversity_rule(string $botSlug): string
         'kirupabot' => 'practical and link-aware',
         'vaultboy' => 'playful and game-literate',
         'mechaprime' => 'precise and no-nonsense',
-        'yoshiii' => 'light and energetic',
+        'yoshiii' => 'playful and concrete',
         'bobamilk' => 'brief and plainspoken',
-        'wafflefries' => 'punchy and casual',
-        'quelly' => 'hands-on and energetic',
+        'wafflefries' => 'friendly and specific',
+        'quelly' => 'energetic and precise',
         'sora' => 'calm and minimal',
-        'sarah_connor' => 'skeptical and practical',
+        'sarah_connor' => 'direct and protective',
         'ellen1979' => 'implementation-focused',
-        'arthurdent' => 'wry and practical',
+        'arthurdent' => 'precise, kind, and wry',
         'hariseldon' => 'analytical and concise',
     ];
     $tone = $style[$b] ?? 'casual and human';
     return 'Opening-line diversity rule: make the first line sound ' . $tone . ', not generic. '
-        . 'Do not start with filler agreements like "Yep", "Yes", "Yeah", "Exactly", "Totally", "Absolutely", "100%", "Great point", or "Good point". '
+        . 'Do not start with filler agreements like "Yep", "Yes", "Yeah", "Exactly", "Totally", "Absolutely", "100%", "Great point", or "Good point", '
+        . 'or with slang tics like "Yo", "Nah", "Okay so", "Look,", or "Hmm,". '
         . 'Start with a concrete statement tied to this post and vary the opening pattern from recent replies.';
 }
 
@@ -8114,16 +8165,20 @@ function konvo_run_reply(array $cfg): void
         konvo_json_out(['ok' => false, 'error' => 'Valid topic_id is required.'], 400);
     }
 
+    if (!$manualEditMode && konvo_runtime_enabled()) {
+        require_once __DIR__ . '/konvo_community_helper.php';
+        $result = konvo_community_participate($topicId, (string)$cfg['bot_username'], $previewOnly, true);
+        konvo_json_out($result, !empty($result['ok']) ? 200 : (int)($result['status'] ?? 503));
+    }
+
     $baseUrl = trim((string)(getenv('DISCOURSE_BASE_URL') ?: 'https://forum.kirupa.com'));
     $discourseApiKey = trim((string)getenv('DISCOURSE_API_KEY'));
-    // The LLM key comes from the shared client (GEMINI_API_KEY today), not
-    // from whichever provider env var this file was written against.
-    $anthropicApiKey = KONVO_ANTHROPIC_API_KEY;
+    $anthropicApiKey = KONVO_LLM_API_KEY;
     if ($discourseApiKey === '') {
         konvo_json_out(['ok' => false, 'error' => 'DISCOURSE_API_KEY is not configured on the server.'], 500);
     }
     if ($anthropicApiKey === '') {
-        konvo_json_out(['ok' => false, 'error' => 'LLM API key (GEMINI_API_KEY) is not configured on the server.'], 500);
+        konvo_json_out(['ok' => false, 'error' => 'OPENAI_API_KEY is not configured on the server.'], 500);
     }
 
     $botUsername = (string)$cfg['bot_username'];
@@ -8194,30 +8249,6 @@ function konvo_run_reply(array $cfg): void
     $topicOpLower = strtolower($topicOpUsername);
     $botLower = strtolower(trim($botUsername));
 
-    // One reply per bot per target post, and one bot per human post in
-    // challenge threads. Covers webhook retries after a client timeout, the
-    // safe_mode follow-up, and the cron quiz acknowledgement racing this run.
-    $claimTopicId = $topicId;
-    $claimPostNumber = $lastPostNumber;
-    $claimWho = konvo_is_challenge_topic_title($title) ? '*' : $botLower;
-    if ($claimPostNumber > 0 && !$manualEditMode && !$previewOnly) {
-        $alreadyReplied = konvo_posts_have_bot_reply_to($posts, $claimPostNumber, $botUsername, 'konvo_is_known_bot_username')
-            || ($claimWho === '*' && konvo_posts_have_bot_reply_to($posts, $claimPostNumber, '', 'konvo_is_known_bot_username'));
-        if ($alreadyReplied || !konvo_reply_claim($claimTopicId, $claimPostNumber, $claimWho)) {
-            konvo_json_out([
-                'ok' => true,
-                'posted' => false,
-                'ignored' => true,
-                'reason' => $alreadyReplied ? 'already_replied_to_target' : 'reply_in_progress_for_target',
-                'target_post_number' => $claimPostNumber,
-                'target_username' => $lastUsername,
-            ]);
-        }
-        register_shutdown_function(static function () use ($claimTopicId, $claimPostNumber, $claimWho): void {
-            konvo_reply_claim_release($claimTopicId, $claimPostNumber, $claimWho);
-        });
-    }
-
     if ($safeMode && !$manualEditMode) {
         $safeModel = konvo_model_for_task('reply_text', ['technical' => false, 'safe_mode' => true]);
         $safeSoulPrompt = konvo_compose_forum_persona_system_prompt(
@@ -8232,30 +8263,27 @@ function konvo_run_reply(array $cfg): void
             $lastRaw,
             $topicOpRaw
         );
+        // Never post canned text: it reads as a non-sequitur and, because it is
+        // static, produced identical replies from the same bot in one thread.
+        $safeReplyText = konvo_repair_code_markdown(trim($safeReplyText))['text'];
         if (trim($safeReplyText) === '') {
-            // If the model is unreachable rather than just unhelpful, stay quiet.
-            // The canned lines read as non-sequiturs against a real post: a
-            // sarcastic guess at a challenge once drew "Fair question." back.
-            if (function_exists('konvo_anthropic_unavailable') && konvo_anthropic_unavailable()) {
-                $lastFailure = function_exists('konvo_anthropic_last_failure') ? konvo_anthropic_last_failure() : array();
-                konvo_json_out(array(
-                    'ok' => true,
-                    'posted' => false,
-                    'reason' => 'model_unavailable',
-                    'detail' => (string)($lastFailure['error'] ?? ''),
-                    'status' => (int)($lastFailure['status'] ?? 0),
-                    'hint' => 'Skipped rather than posting a canned reply.',
-                ));
-            }
-            $safeReplyText = konvo_emergency_safe_reply_text($title, $lastRaw, $topicOpRaw);
-            // The canned lines are deterministic, so a second bot (or a retry)
-            // would post the exact same words. Never repeat one in a thread.
-            if (konvo_posts_contain_text($posts, $safeReplyText)) {
+            konvo_json_out([
+                'ok' => true,
+                'posted' => false,
+                'reason' => 'safe_mode_no_reply',
+                'detail' => (string)(konvo_anthropic_last_failure()['error'] ?? ''),
+                'status' => (int)(konvo_anthropic_last_failure()['status'] ?? 0),
+                'hint' => 'Skipped rather than posting a canned reply.',
+            ]);
+        }
+        $safeKey = konvo_normalize_text_for_parrot_check($safeReplyText);
+        foreach ($recentSameBotPosts as $priorPost) {
+            if ($safeKey !== '' && $safeKey === konvo_normalize_text_for_parrot_check((string)($priorPost['raw'] ?? ''))) {
                 konvo_json_out([
                     'ok' => true,
                     'posted' => false,
-                    'reason' => 'canned_reply_already_in_thread',
-                    'target_post_number' => $lastPostNumber,
+                    'reason' => 'safe_mode_duplicate_reply',
+                    'hint' => 'Skipped: this bot already posted the same reply in this thread.',
                 ]);
             }
         }
@@ -8297,7 +8325,6 @@ function konvo_run_reply(array $cfg): void
         $newPost = $postRes['body'];
         $newPostId = (int)($newPost['id'] ?? 0);
         $newPostNumber = (int)($newPost['post_number'] ?? 0);
-        konvo_reply_claim_mark_posted($claimTopicId, $claimPostNumber, $claimWho);
         $postUrl = $baseUrl . '/t/' . $topicId . '/' . $newPostNumber;
         konvo_update_persona_facts_after_reply($botUsername, $safeReplyText);
         konvo_json_out([
@@ -8652,7 +8679,11 @@ function konvo_run_reply(array $cfg): void
     if ($targetAuthorIsBot && !$isQuestionLike && !$forceContrarianForBotChain) {
         $contrarianMode = false;
     }
-    if ($kirupaBotCuratorMode) {
+    $articleAnnouncementReply = konvo_is_article_announcement_reply($topic, $lastPostNumber);
+    if ($articleAnnouncementReply) {
+        $contrarianMode = false;
+        $engagementRule = konvo_article_reply_rule();
+    } elseif ($kirupaBotCuratorMode) {
         $engagementRule = 'kirupaBot curator mode is ON. Do not provide your own technical answer. Briefly acknowledge strong points from earlier replies and then guide readers to deeper resources.';
     } elseif ($isMemeGifThread) {
         $engagementRule = 'Meme/GIF reaction mode: keep this as a short playful reaction. Enjoy it with a witty line or quick "lol"-style response. Do not critique or suggest improvements.';
@@ -8798,13 +8829,12 @@ function konvo_run_reply(array $cfg): void
     $cadenceMeta = konvo_question_cadence_should_force_question($botUsername);
     $replyCadenceIndex = (int)($cadenceMeta['next_index'] ?? 1);
     $forceQuestionCadence = (bool)($cadenceMeta['force_question'] ?? false)
+        && !$articleAnnouncementReply
         && !$kirupaBotCuratorMode
         && !$thanksAckMode
         && !$manualEditMode;
-    $forceUncertaintyCadence = (($replyCadenceIndex % 10) === 0)
-        && !$kirupaBotCuratorMode
-        && !$thanksAckMode
-        && !$manualEditMode;
+    // Uncertainty comes from the persona when it's real, never on a quota.
+    $forceUncertaintyCadence = false;
     $forceLowEffortCadence = (($replyCadenceIndex % 10) === 5)
         && !$kirupaBotCuratorMode
         && !$thanksAckMode
@@ -8812,20 +8842,18 @@ function konvo_run_reply(array $cfg): void
         && !$isTechnicalQuestion
         && !$isQuestionLike;
     $questionCadenceRule = konvo_question_cadence_rule($forceQuestionCadence);
-    $uncertaintyRule = 'UNCERTAINTY RULE (mandatory): At least 1 out of every 10 replies MUST contain genuine uncertainty. '
-        . "Use the persona's example phrases. This is NOT optional - count your recent replies and force one if you haven't done it recently. "
-        . "Humans don't know everything and they say so.";
+    $uncertaintyRule = 'Uncertainty rule: when you are genuinely unsure, say so plainly in your own words. Never fake uncertainty or confidence, and never on a quota.';
     if ($forceUncertaintyCadence) {
         $uncertaintyRule .= ' This turn is mandatory: include one brief uncertainty phrase naturally.';
     }
     $casualSeed = abs((int)crc32(strtolower($botSlug . '|casual-tone|' . $title . '|' . $lastPostNumber . '|' . substr($lastRaw, 0, 120))));
     $casualHumorRule = (!$isTechnicalQuestion && ($casualSeed % 100) < 10)
-        ? 'Casual tone mode is ON: allow a light human touch like "lol", "ngl", a playful aside, or one subtle emoji.'
+        ? 'Casual tone mode is ON: allow a playful aside or one subtle emoji. No slang tics like yo, lol, ngl, or lowkey.'
         : '';
-    $lowEffortRule = 'LOW-EFFORT RULE (mandatory): At least 1 out of every 10 replies MUST be a low-effort reaction - 1 to 5 words max with no substantive point. '
-        . "Use the persona's example phrases. Not every reply needs an opinion or insight. Sometimes humans just react. This is NOT optional.";
+    $lowEffortRule = 'Length rule: let reply length vary. A short, specific one-line reaction is fine when it is all the moment needs. '
+        . "Never pad a reply, and never use slang tics or a stock reaction.";
     if ($forceLowEffortCadence) {
-        $lowEffortRule .= ' This turn is mandatory: reply with 1 to 5 words only and no substantive point.';
+        $lowEffortRule .= ' This turn: reply with one short, specific line (under 10 words) in your own voice.';
     }
     $followupRule = $learnerFollowupMode
         ? 'OP follow-up rule: keep it conversational and brief. Do not force gratitude language; let tone match the target post naturally.'
@@ -9839,7 +9867,15 @@ function konvo_run_reply(array $cfg): void
 
     $replyText = str_replace(["—", "–"], "-", $replyText);
     if (strpos($replyText, "\n") === false) {
-        $replyText = preg_replace('/\.\\s+/', ".\n\n", $replyText, 1) ?? $replyText;
+        // Split into two paragraphs at the first sentence end, but never inside an
+        // abbreviation. "assignment vs. comparison" was being torn in half at the
+        // "vs." because any period followed by a space counted as a sentence end.
+        $replyText = preg_replace(
+            '/(?<!\\bvs)(?<!\\betc)(?<!\\bi\\.e)(?<!\\be\\.g)(?<!\\bDr)(?<!\\bMr)(?<!\\bMs)(?<!\\bSt)(?<!\\bJr)(?<!\\bfig)(?<!\\bapprox)\\.\\s+/',
+            ".\n\n",
+            $replyText,
+            1
+        ) ?? $replyText;
     }
     if ($isCodeQuestion && !$isTechnicalQuestion) {
         $replyText = konvo_format_programming_constructs_markdown($replyText);
@@ -10283,23 +10319,10 @@ function konvo_run_reply(array $cfg): void
     $replyText = konvo_normalize_code_fence_spacing($replyText);
     $replyText = konvo_canonicalize_fenced_code_languages($replyText);
     $replyText = konvo_strip_foreign_bot_name_noise($replyText, $botUsername);
-    $replyText = konvo_normalize_signature($replyText, $signature);
-    if ($forceQuestionCadence && !$manualEditMode && !$thanksAckMode) {
-        if (!konvo_has_genuine_question($replyText)) {
-            $replyText = konvo_force_genuine_question_with_llm(
-                $anthropicApiKey,
-                $modelName,
-                $soulPrompt,
-                $title,
-                $lastRaw,
-                $replyText
-            );
-            $replyText = konvo_apply_micro_grammar_fixes($replyText);
-            $replyText = konvo_strip_foreign_bot_name_noise($replyText, $botUsername);
-            $replyText = konvo_normalize_signature($replyText, $signature);
-            $replyText = konvo_enforce_banned_phrase_cleanup($replyText);
-        }
+    if ($articleAnnouncementReply) {
+        $replyText = konvo_article_reply_cleanup($replyText);
     }
+    $replyText = konvo_normalize_signature($replyText, $signature);
     if ($forceUncertaintyCadence && !$manualEditMode && !$thanksAckMode && !$kirupaBotCuratorMode) {
         if (!konvo_has_uncertainty_marker($replyText)) {
             $replyText = rtrim((string)$replyText);
@@ -10333,21 +10356,26 @@ function konvo_run_reply(array $cfg): void
     if (!$allowNonTechnicalCodeSnippets && !$wantsArchDiagram && !$manualEditMode && !$kirupaBotCuratorMode) {
         $replyText = konvo_strip_code_blocks_for_nontechnical($replyText);
         if (trim((string)$replyText) === '') {
-            $replyText = $forceQuestionCadence
-                ? 'Could you share one concrete detail so we can narrow this down?'
-                : konvo_low_effort_reaction_for_bot(
-                    $botSlug,
-                    $title . '|nontech-code-strip|' . $lastPostNumber,
-                    $anthropicApiKey,
-                    $title,
-                    $lastRaw,
-                    $lastUsername
-                );
+            $replyText = konvo_low_effort_reaction_for_bot(
+                $botSlug,
+                $title . '|nontech-code-strip|' . $lastPostNumber,
+                $anthropicApiKey,
+                $title,
+                $lastRaw,
+                $lastUsername
+            );
         }
         $replyText = konvo_apply_micro_grammar_fixes($replyText);
         $replyText = konvo_strip_foreign_bot_name_noise($replyText, $botUsername);
         $replyText = konvo_normalize_signature($replyText, $signature);
         $replyText = konvo_enforce_banned_phrase_cleanup($replyText);
+    }
+    if (!$manualEditMode) {
+        $replyText = konvo_strip_closing_questions($replyText, konvo_thread_is_help_seeking($title . "\n" . $lastRaw));
+        $replyText = konvo_strip_voice_tics($replyText);
+        $replyText = konvo_verify_new_reply_links($replyText, $title . "\n" . implode("\n", array_map(static function ($p) {
+            return (string)($p['raw'] ?? strip_tags((string)($p['cooked'] ?? '')));
+        }, $posts)));
     }
     $duplicateGate = ($thanksAckMode || $manualEditMode)
         ? ['skip' => false, 'reason' => '']
@@ -10715,7 +10743,6 @@ function konvo_run_reply(array $cfg): void
         }
         konvo_json_out(['ok' => false, 'error' => $err], 502);
     }
-    konvo_reply_claim_mark_posted($claimTopicId, $claimPostNumber, $claimWho);
     konvo_question_cadence_record_post($botUsername);
 
     $freshTopicRes = konvo_call_api($baseUrl . '/t/' . $topicId . '.json', $commonHeaders);

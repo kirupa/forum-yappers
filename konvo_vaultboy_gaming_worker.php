@@ -11,6 +11,12 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/konvo_community_helper.php';
+if (konvo_runtime_enabled()) {
+    konvo_community_endpoint();
+    exit;
+}
+
 require_once __DIR__ . '/konvo_anthropic_client.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -785,39 +791,9 @@ function vg_build_body(array $bot, array $article, ?array $youtube, string $sign
 
 function vg_post_topic(string $botUsername, string $title, string $raw): array
 {
-    if (!function_exists('curl_init')) {
-        return array('ok' => false, 'status' => 0, 'error' => 'curl_init unavailable', 'body' => array(), 'raw' => '');
-    }
-    $payload = array(
-        'title' => $title,
-        'raw' => $raw,
-        'category' => (int)KONVO_GAMING_CATEGORY_ID,
-    );
-
-    $ch = curl_init(rtrim(KONVO_BASE_URL, '/') . '/posts.json');
-    curl_setopt_array($ch, array(
-        CURLOPT_POST => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 35,
-        CURLOPT_HTTPHEADER => array(
-            'Content-Type: application/json',
-            'Api-Key: ' . KONVO_API_KEY,
-            'Api-Username: ' . $botUsername,
-        ),
-        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES),
-    ));
-    $body = curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $err = curl_error($ch);
-    curl_close($ch);
-    $decoded = json_decode((string)$body, true);
-    return array(
-        'ok' => ($err === '') && $status >= 200 && $status < 300 && is_array($decoded),
-        'status' => $status,
-        'error' => $err,
-        'body' => is_array($decoded) ? $decoded : array(),
-        'raw' => (string)$body,
-    );
+    return konvo_community_write(rtrim(KONVO_BASE_URL, '/') . '/posts.json', [
+        'Content-Type: application/json', 'Api-Key: ' . KONVO_API_KEY, 'Api-Username: ' . $botUsername,
+    ], ['title' => (string)$title, 'raw' => (string)$raw, 'category' => (int)KONVO_GAMING_CATEGORY_ID]);
 }
 
 $providedKey = isset($_GET['key']) ? (string)$_GET['key'] : '';

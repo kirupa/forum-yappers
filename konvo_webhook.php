@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/konvo_code_repair_helper.php';
+require_once __DIR__ . '/konvo_runtime.php';
+require_once __DIR__ . '/konvo_webhook_http.php';
+
 header('Content-Type: application/json; charset=utf-8');
 
 function jsonOut(array $data, int $status = 200): void
@@ -143,66 +147,6 @@ function baseUrlForLocalCalls(): string
         $scriptDir = '';
     }
     return $scheme . '://' . $host . $scriptDir;
-}
-
-function postForm(string $url, array $fields): array
-{
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],
-        CURLOPT_POSTFIELDS => http_build_query($fields),
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 10,
-        // A reply run makes several sequential LLM calls, each allowed 60s.
-        // 30s here used to cut most runs off while they were still working.
-        CURLOPT_TIMEOUT => 150,
-    ]);
-    $body = curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $error = curl_error($ch);
-    $errno = curl_errno($ch);
-    curl_close($ch);
-
-    $decoded = is_string($body) ? json_decode($body, true) : null;
-    return [
-        'ok' => $error === '' && $status >= 200 && $status < 300 && is_array($decoded) && !empty($decoded['ok']),
-        'status' => $status,
-        'error' => $error,
-        // The endpoint was reached and may still be running, so it may yet post.
-        'timed_out' => $errno === CURLE_OPERATION_TIMEDOUT,
-        'raw' => is_string($body) ? $body : '',
-        'body' => is_array($decoded) ? $decoded : null,
-    ];
-}
-
-function postFormWithRetry(string $url, array $fields, int $attempts = 3, int $delayMicros = 350000): array
-{
-    $attempts = max(1, $attempts);
-    $last = ['ok' => false, 'status' => 0, 'error' => 'unattempted', 'raw' => '', 'body' => null, 'attempts' => 0, 'timed_out' => false];
-    for ($i = 1; $i <= $attempts; $i++) {
-        $res = postForm($url, $fields);
-        $res['attempts'] = $i;
-        $last = $res;
-        if (!empty($res['ok'])) {
-            return $res;
-        }
-        // Re-sending after a timeout is how one post collected duplicate
-        // replies: the first run was still generating and posted anyway.
-        if (!empty($res['timed_out'])) {
-            return $res;
-        }
-        $status = (int)($res['status'] ?? 0);
-        $err = trim((string)($res['error'] ?? ''));
-        $retryable = ($status === 0 || $status === 429 || $status >= 500 || $err !== '');
-        if (!$retryable || $i >= $attempts) {
-            return $res;
-        }
-        if ($delayMicros > 0) {
-            usleep($delayMicros);
-        }
-    }
-    return $last;
 }
 
 function fetchJson(string $url): ?array
@@ -386,6 +330,60 @@ function appendEventLog(string $line): void
     }
 }
 
+/*
+ * Rewrites a post whose code formatting is broken. Tries the author's own
+ * account first (a clean self-edit), then the site owner for accounts the
+ * API key cannot impersonate. Returns the fix names, or an empty array when
+ * the post was fine or the edit could not be made.
+ */
+function repairPostCodeFormatting(int $postId, string $author, string $raw): array
+{
+    $repair = konvo_repair_code_markdown($raw);
+    if (!$repair['changed'] || trim($repair['text']) === '') {
+        return ['fixes' => [], 'text' => $raw, 'edited' => false];
+    }
+
+    $apiKey = trim((string)getenv('DISCOURSE_API_KEY'));
+    $base = rtrim(trim((string)(getenv('DISCOURSE_BASE_URL') ?: 'https://forum.kirupa.com')), '/');
+    if ($apiKey === '' || !function_exists('curl_init')) {
+        return ['fixes' => $repair['fixes'], 'text' => $raw, 'edited' => false];
+    }
+
+    $edited = false;
+    $owner = trim((string)(getenv('KONVO_CODE_FIX_USERNAME') ?: 'kirupa'));
+    $body = json_encode([
+        'post' => ['raw' => $repair['text'], 'edit_reason' => 'Fixed code formatting'],
+    ], JSON_UNESCAPED_SLASHES);
+    foreach (array_unique(array_filter([$author, $owner])) as $asUser) {
+        $ch = curl_init($base . '/posts/' . $postId . '.json');
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST => 'PUT',
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: application/json',
+                'Api-Key: ' . $apiKey,
+                'Api-Username: ' . $asUser,
+            ],
+            CURLOPT_POSTFIELDS => $body,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 20,
+        ]);
+        curl_exec($ch);
+        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        if ($status >= 200 && $status < 300) {
+            $edited = true;
+            break;
+        }
+    }
+
+    appendEventLog('code_format_repair post=' . $postId . ' edited=' . ($edited ? '1' : '0') . ' fixes=' . implode(',', $repair['fixes']));
+    return [
+        'fixes' => $repair['fixes'],
+        'text' => $edited ? $repair['text'] : $raw,
+        'edited' => $edited,
+    ];
+}
+
 function sendExternalNotification(array $payload): void
 {
     $notifyUrl = trim((string)(getenv('KONVO_NOTIFY_WEBHOOK') ?: ''));
@@ -441,15 +439,35 @@ if ($postId <= 0 || $topicId <= 0) {
 
 $trackedBots = ['baymax', 'kirupabot', 'vaultboy', 'mechaprime', 'yoshiii', 'bobamilk', 'wafflefries', 'quelly', 'sora', 'sarah_connor', 'ellen1979', 'arthurdent', 'hariseldon', 'kirupabotx', 'coding_agent_bot'];
 $isTrackedBotAuthor = in_array($author, $trackedBots, true);
-if ($isTrackedBotAuthor && $author === 'kirupabot') {
-    jsonOut(['ok' => true, 'ignored' => true, 'reason' => 'Author is a bot.']);
-}
 
 // Dedupe by event + post + version, so edited posts can trigger once per new revision.
 $postVersion = (int)($post['version'] ?? ($payload['version'] ?? 0));
 $dedupeKey = ($event !== '' ? $event : 'unknown') . ':' . $postId . ':' . $postVersion;
 if (alreadyProcessedKey($dedupeKey)) {
     jsonOut(['ok' => true, 'ignored' => true, 'reason' => 'Already processed key ' . $dedupeKey . '.']);
+}
+
+// Fix broken code blocks in any post, whoever wrote it, then route on the
+// repaired text so bots reply to what the post was meant to say.
+$codeRepair = repairPostCodeFormatting($postId, (string)($post['username'] ?? ($payload['username'] ?? '')), (string)($post['raw'] ?? ($payload['raw'] ?? '')));
+if ($codeRepair['edited']) {
+    $raw = trim($codeRepair['text']);
+}
+if ($event === 'post_edited') {
+    jsonOut(['ok' => true, 'ignored' => true, 'reason' => 'Edit processed without starting a new conversation.', 'code_repair' => $codeRepair]);
+}
+if ($isTrackedBotAuthor && $author === 'kirupabot') {
+    jsonOut(['ok' => true, 'ignored' => true, 'reason' => 'Author is a bot.', 'code_repair' => $codeRepair]);
+}
+if (konvo_runtime_enabled() && !empty($post['topic_id']) && preg_match('/^\s*!bots\s+(forget|remember)\s*$/i', $raw)) {
+    require_once __DIR__ . '/konvo_community_helper.php';
+    try {
+        konvo_community_observe(konvo_community_topic((int)$post['topic_id']));
+    } catch (RuntimeException $e) {
+        if (!in_array($e->getCode(), [403, 404, 410], true)) throw $e;
+        error_log('Konvo memory command ignored outside an accessible public discussion.');
+    }
+    jsonOut(['ok' => true, 'ignored' => true, 'reason' => 'Memory preference processed without generating a reply.']);
 }
 
 $mentions = extractMentions($payload, $raw);
@@ -469,11 +487,32 @@ $botEndpointMap = [
     'hariseldon' => 'konvo_hariseldon_reply.php',
 ];
 
+// PM Scenario topics get their follow-ups from konvo_pm_coach_lib.php, not the
+// routing below. The library is optional: if it's missing or broken, routing
+// works exactly as before.
+$pmCoachLoaded = false;
+try {
+    if (is_file(__DIR__ . '/konvo_pm_coach_lib.php')) {
+        require_once __DIR__ . '/konvo_pm_coach_lib.php';
+        $pmCoachLoaded = function_exists('konvo_pmc_webhook_route');
+    }
+} catch (\Throwable $e) {
+    $pmCoachLoaded = false;
+}
+$isPmScenarioTopic = (bool)preg_match('/^\s*PM\s+Scenario\s*-\s*#\d+/i', trim((string)($post['topic_title'] ?? ($payload['topic_title'] ?? ''))));
+if (!$isPmScenarioTopic && $pmCoachLoaded) {
+    try {
+        $isPmScenarioTopic = konvo_pmc_get_scenario($topicId) !== null;
+    } catch (\Throwable $e) {
+    }
+}
+
 if ($isTrackedBotAuthor && $author !== 'kirupabot') {
     $categoryId = (int)($post['category_id'] ?? ($payload['category_id'] ?? 0));
     $topicTitle = trim((string)($post['topic_title'] ?? ($payload['topic_title'] ?? '')));
     $topicText = $topicTitle . "\n" . $raw;
-    $looksTechnical = ($categoryId === 42) || looksTechnicalText($topicText);
+    // A PM conversation doesn't need kirupaBot dropping article links into it.
+    $looksTechnical = !$isPmScenarioTopic && (($categoryId === 42) || looksTechnicalText($topicText));
     $alreadyHasKirupaLink = stripos($raw, 'kirupa.com') !== false;
     if ($looksTechnical && !$alreadyHasKirupaLink) {
         $baseUrl = baseUrlForLocalCalls();
@@ -484,7 +523,7 @@ if ($isTrackedBotAuthor && $author !== 'kirupabot') {
             'force_reply_to_bot' => '1',
             'force_kirupa_link' => '1',
         ]);
-        if (empty($res['ok']) && empty($res['timed_out'])) {
+        if (konvo_webhook_can_retry($res)) {
             $res = postFormWithRetry($url, [
                 'topic_id' => (string)$topicId,
                 'reply_target' => 'latest',
@@ -515,11 +554,28 @@ if ($isTrackedBotAuthor && $author !== 'kirupabot') {
     jsonOut([
         'ok' => true,
         'ignored' => true,
-        'reason' => 'Author is a bot; no kirupaBot link action required.',
+        'reason' => $isPmScenarioTopic ? 'Author is a bot in a PM Scenario topic; no kirupaBot link.' : 'Author is a bot; no kirupaBot link action required.',
         'author' => $author,
         'topic_id' => $topicId,
         'post_id' => $postId,
     ]);
+}
+
+if ($pmCoachLoaded && $isPmScenarioTopic) {
+    try {
+        $pmCoach = konvo_pmc_webhook_route($event, $payload, $post, $author, $raw);
+        if (!empty($pmCoach['handled'])) {
+            jsonOut([
+                'ok' => true,
+                'event' => $event !== '' ? $event : 'unknown',
+                'post_id' => $postId,
+                'topic_id' => $topicId,
+                'pm_coach' => $pmCoach,
+            ]);
+        }
+    } catch (\Throwable $e) {
+        // Fall through to the normal routing.
+    }
 }
 
 $toTrigger = [];
@@ -595,7 +651,7 @@ foreach ($toTrigger as $bot => $script) {
     }
     $res = postFormWithRetry($url, $fields);
     $usedSafeMode = false;
-    if (empty($res['ok']) && empty($res['timed_out'])) {
+    if (konvo_webhook_can_retry($res)) {
         $safeFields = $fields;
         $safeFields['safe_mode'] = '1';
         $res = postFormWithRetry($url, $safeFields, 2, 250000);

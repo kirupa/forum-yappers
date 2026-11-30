@@ -208,6 +208,15 @@ if (!function_exists('konvo_linkify_bare_urls')) {
             static function ($m) use ($normalized, $allowFetch) {
                 $url = rtrim((string)$m[0], '.,;:!?');
                 $trailing = substr((string)$m[0], strlen($url));
+                // A host with no dot is not a real URL. This happens when an
+                // earlier rewrite splits "https://www.example.com/x" across a
+                // line break: the leftover "https://www." would otherwise become
+                // [www](https://www) and nest inside the real link.
+                $host = preg_replace('#^https?://#i', '', $url) ?? $url;
+                $host = preg_split('#[/?\#]#', $host)[0] ?? $host;
+                if (strpos($host, '.') === false) {
+                    return (string)$m[0];
+                }
                 $known = $normalized[rtrim($url, '/')] ?? '';
                 $link = konvo_markdown_link($url, $known, $allowFetch);
                 return $link . $trailing;
@@ -219,5 +228,253 @@ if (!function_exists('konvo_linkify_bare_urls')) {
             $text = str_replace($token, $original, $text);
         }
         return $text;
+    }
+}
+
+/*
+ * Repair URLs that a later rewrite pass chewed up.
+ *
+ * Reference-article links are appended as text and then travel through the
+ * quality-rewrite and rescue passes, which are LLM calls. Those passes treat a
+ * URL as prose: they insert spaces after the dots ("kirupa. com"), wrap lines
+ * inside the link target, and drop the scheme. The result renders as a broken
+ * link. No prompt rule reliably prevents it, so the damage is undone here,
+ * after every rewrite and immediately before posting.
+ */
+if (!function_exists('konvo_repair_mangled_urls')) {
+    function konvo_repair_mangled_urls(string $text): string
+    {
+        if (trim($text) === '') return $text;
+
+        // 0. Flatten degenerate links first. When a URL gets split across lines,
+        //    linkify can see a stray fragment like "www." and emit
+        //    [www](https://www), which then nests inside the real link and makes
+        //    the whole construct unparseable. A target with no dot in its host is
+        //    never a real link, so unwrap it back to plain text.
+        $text = preg_replace_callback(
+            '/\[([^\]\n]{0,40})\]\((https?:\/\/[^)\s\/]*)\)/i',
+            static function ($m) {
+                $host = $m[2];
+                $host = preg_replace('/^https?:\/\//i', '', $host) ?? $host;
+                return strpos($host, '.') === false ? $m[1] : $m[0];
+            },
+            $text
+        ) ?? $text;
+
+        // 1. Markdown links: collapse whitespace inside the target, and inside
+        //    label text that is itself a bare URL rather than a real title.
+        $text = preg_replace_callback(
+            '/\[([^\]]*)\]\(([^)]*)\)/s',
+            static function ($m) {
+                $label = $m[1];
+                $target = konvo_repair_url_token($m[2]);
+                if (konvo_looks_like_url_text($label)) {
+                    // A URL as its own link text is the thing we were asked to
+                    // stop doing, so name the destination instead.
+                    $title = function_exists('konvo_title_from_url')
+                        ? trim((string)konvo_title_from_url($target))
+                        : '';
+                    $label = $title !== '' ? $title : konvo_repair_url_token($label);
+                }
+                return '[' . $label . '](' . $target . ')';
+            },
+            $text
+        ) ?? $text;
+
+        // 2. Bare kirupa/www hosts left in prose with a space wedged after the
+        //    dot. Only domains are touched, so ordinary sentences ending in a
+        //    period keep their spacing.
+        $text = preg_replace_callback(
+            '/\b((?:https?:\/\/)?(?:www\.\s*)?[A-Za-z0-9-]+)\.\s+(com|net|org|io|dev|htm|html)\b/i',
+            static function ($m) {
+                return preg_replace('/\s+/', '', $m[1]) . '.' . strtolower($m[2]);
+            },
+            $text
+        ) ?? $text;
+
+        return $text;
+    }
+}
+
+if (!function_exists('konvo_looks_like_url_text')) {
+    function konvo_looks_like_url_text(string $s): bool
+    {
+        $t = preg_replace('/\s+/', '', $s) ?? $s;
+        return (bool)preg_match('/^(https?:\/\/|www\.)/i', $t);
+    }
+}
+
+if (!function_exists('konvo_repair_url_token')) {
+    function konvo_repair_url_token(string $url): string
+    {
+        // Strip every space and newline the rewrite introduced. A real URL has
+        // none, so this cannot damage a well-formed one.
+        $u = preg_replace('/\s+/', '', trim($url)) ?? trim($url);
+        if ($u === '') return $u;
+        // Re-space nothing, but restore the scheme so the link resolves instead
+        // of being treated as a relative path by Discourse.
+        if (!preg_match('/^[a-z][a-z0-9+.-]*:\/\//i', $u) && !str_starts_with($u, '/') && !str_starts_with($u, '#')) {
+            if (preg_match('/^(www\.|[A-Za-z0-9-]+\.(com|net|org|io|dev)\b)/i', $u)) {
+                $u = 'https://' . $u;
+            }
+        }
+        return $u;
+    }
+}
+
+if (!function_exists('konvo_is_video_url')) {
+    /** Hosts Discourse can embed as a player. */
+    function konvo_is_video_url($url)
+    {
+        $u = trim((string)$url);
+        return (bool)preg_match(
+            '~^https?://(?:www\.|m\.)?(?:'
+            . 'youtube\.com/(?:watch\?|shorts/|embed/|live/)'
+            . '|youtu\.be/'
+            . '|vimeo\.com/\d'
+            . '|dailymotion\.com/video/'
+            . '|twitch\.tv/videos/'
+            . '|streamable\.com/'
+            . '|tiktok\.com/@[^/]+/video/'
+            . ')~i',
+            $u
+        );
+    }
+}
+
+if (!function_exists('konvo_promote_video_links')) {
+    /*
+     * Discourse only renders a playable embed when the URL sits bare on a line
+     * of its own. The house rule everywhere else is to link a destination's
+     * title rather than paste a URL, which is right for articles and exactly
+     * wrong for video: it turns a watchable clip into a dead "Watch" link.
+     *
+     * So video URLs get the opposite treatment, and this runs AFTER
+     * konvo_linkify_bare_urls() so it also undoes what that just did.
+     *
+     * Code spans, block quotes and spoilers are left untouched. Those are the
+     * places where someone deliberately does not want the thing to play.
+     */
+    function konvo_promote_video_links($text)
+    {
+        $text = (string)$text;
+        if (trim($text) === '') return $text;
+
+        $slots = array();
+        $stash = function ($chunk) use (&$slots) {
+            $t = "\x01KVL" . count($slots) . "\x02";
+            $slots[$t] = $chunk;
+            return $t;
+        };
+        foreach (array(
+            '/```[\s\S]*?```/',
+            '/`[^`\n]*`/',
+            '/\[spoiler\][\s\S]*?\[\/spoiler\]/i',
+            '/^[ \t]*>.*$/m',
+        ) as $pattern) {
+            $text = preg_replace_callback($pattern, function ($m) use ($stash) {
+                return $stash($m[0]);
+            }, $text);
+        }
+
+        // Unwrap [label](video-url) down to the bare URL.
+        $text = preg_replace_callback(
+            '/!?\[[^\]\n]*\]\((https?:\/\/[^)\s]+)\)/',
+            function ($m) {
+                return konvo_is_video_url($m[1]) ? $m[1] : $m[0];
+            },
+            (string)$text
+        );
+
+        // Then give every video URL a line to itself.
+        $lines = explode("\n", (string)$text);
+        $rebuilt = array();
+        foreach ($lines as $line) {
+            $vids = array();
+            if (preg_match_all('~https?://[^\s<>\[\]()]+~', $line, $mm)) {
+                foreach ($mm[0] as $cand) {
+                    // Sentence punctuation must not ride along on the URL: a
+                    // trailing "." makes the link 404 and kills the embed.
+                    $clean = rtrim($cand, '.,;:!?');
+                    if (konvo_is_video_url($clean)) $vids[] = $clean;
+                }
+            }
+            if ($vids === array()) { $rebuilt[] = $line; continue; }
+            if (count($vids) === 1 && trim($line) === $vids[0]) { $rebuilt[] = $line; continue; }
+
+            $rest = $line;
+            foreach ($vids as $v) $rest = str_replace($v, '', $rest);
+            $rest = preg_replace('/[ \t]{2,}/', ' ', $rest);
+            // Pulling a URL out of the middle of a sentence leaves debris:
+            // "Compare  and ." or a stranded colon. Tidy the seam.
+            $rest = preg_replace('/\s+([.,;:!?])/', '$1', (string)$rest);
+            // \s+ (not \s*) is load-bearing: without it "at" matches inside
+            // "great" and silently eats the end of the sentence.
+            $rest = preg_replace('/\s+(?:and|or|at|via|here|watch|see)\b\s*([.,;:]?)\s*$/i', '$1', (string)$rest);
+            $rest = rtrim((string)$rest);
+            $rest = preg_replace('/[\s,;:-]+$/', '', (string)$rest);
+            if (trim((string)$rest) !== '' && preg_match('/[A-Za-z0-9]/', (string)$rest)) {
+                // Restore a sentence-ending period if trimming removed it.
+                if (!preg_match('/[.!?*_`)\]]$/', (string)$rest)) $rest .= '.';
+                $rebuilt[] = $rest;
+            }
+            foreach ($vids as $v) {
+                $rebuilt[] = '';
+                $rebuilt[] = $v;
+            }
+        }
+        $text = implode("\n", $rebuilt);
+
+        foreach ($slots as $t => $chunk) $text = str_replace($t, $chunk, $text);
+
+        $text = preg_replace("/[ \t]+\n/", "\n", (string)$text);
+        $text = preg_replace("/\n{3,}/", "\n\n", (string)$text);
+        return trim((string)$text);
+    }
+}
+
+/*
+ * Remove a link promise that has no link behind it.
+ *
+ * In general reply mode the model is told "Do not include external links" when no
+ * candidate URL was found. It sometimes writes the lead-in anyway -- "I found a
+ * related article on kirupa.com that goes deeper into this:" -- and then stops,
+ * because it has no URL to give. The reader sees a bot promising a link and
+ * delivering nothing.
+ *
+ * Only a trailing promise is removed, and only when the reply contains no URL at
+ * all. A colon-ending line followed by real content (a code block, a list, an
+ * actual link) is left alone.
+ */
+if (!function_exists('konvo_strip_dangling_link_promise')) {
+    function konvo_strip_dangling_link_promise(string $text): string
+    {
+        $t = rtrim($text);
+        if ($t === '') return $text;
+
+        // If the reply contains any real link, there is nothing dangling.
+        if (preg_match('#https?://#i', $t) || preg_match('/\]\([^)\s]+\)/', $t)) {
+            return $text;
+        }
+
+        $linkish = '/(link|article|write[- ]?up|tutorial|guide|post|video|resource|read|docs?|documentation|reference)/i';
+
+        // Strip repeatedly: a promise can span two short trailing lines.
+        for ($i = 0; $i < 3; $i++) {
+            $t = rtrim($t);
+            // Last non-empty line.
+            $pos = strrpos($t, "\n");
+            $last = $pos === false ? $t : substr($t, $pos + 1);
+            $lastTrim = trim($last);
+            if ($lastTrim === '') break;
+            // A promise ends with a colon and mentions something link-shaped.
+            if (substr($lastTrim, -1) !== ':' || !preg_match($linkish, $lastTrim)) break;
+            $t = $pos === false ? '' : substr($t, 0, $pos);
+        }
+
+        $t = rtrim($t);
+        // Never return an empty reply; if the promise was the whole post, keep the
+        // original and let the caller's own emptiness checks handle it.
+        return $t === '' ? $text : $t;
     }
 }

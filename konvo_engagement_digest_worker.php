@@ -45,7 +45,9 @@ if (!defined('KONVO_DIGEST_PM_TO')) {
     $digestTo = trim((string)getenv('KONVO_DIGEST_PM_TO'));
     define('KONVO_DIGEST_PM_TO', $digestTo !== '' ? $digestTo : 'kirupa');
 }
-if (!defined('KONVO_DIGEST_PM_FROM')) define('KONVO_DIGEST_PM_FROM', 'BayMax');
+// Sent as system because staff are exempt from Discourse's one-new-topic-per-15-seconds limit.
+// As BayMax it failed whenever Spot the Bug (00:00, random bot) also posted as BayMax.
+if (!defined('KONVO_DIGEST_PM_FROM')) define('KONVO_DIGEST_PM_FROM', 'system');
 
 // Discourse user_action types we care about.
 if (!defined('KONVO_ACTION_WAS_LIKED')) define('KONVO_ACTION_WAS_LIKED', 2);
@@ -319,8 +321,16 @@ function digest_send_pm(string $toUsername, string $title, string $markdown): ar
         return array('ok' => false, 'error' => 'curl_init unavailable');
     }
 
-    // Newer Discourse expects target_recipients; older builds used target_usernames.
-    foreach (array('target_recipients', 'target_usernames') as $recipientField) {
+    // BayMax, the original sender, is the fallback if the configured sender cannot post.
+    $attempts = array();
+    foreach (array_unique(array(KONVO_DIGEST_PM_FROM, 'BayMax')) as $sender) {
+        // Newer Discourse expects target_recipients; older builds used target_usernames.
+        foreach (array('target_recipients', 'target_usernames') as $field) {
+            $attempts[] = array($sender, $field);
+        }
+    }
+
+    foreach ($attempts as list($sender, $recipientField)) {
         $payload = array(
             'title' => $title,
             'raw' => $markdown,
@@ -336,7 +346,7 @@ function digest_send_pm(string $toUsername, string $title, string $markdown): ar
             CURLOPT_HTTPHEADER => array(
                 'Content-Type: application/json',
                 'Api-Key: ' . KONVO_DISCOURSE_API_KEY,
-                'Api-Username: ' . KONVO_DIGEST_PM_FROM,
+                'Api-Username: ' . $sender,
             ),
             CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES),
         ));
@@ -354,6 +364,7 @@ function digest_send_pm(string $toUsername, string $title, string $markdown): ar
                 'topic_id' => $topicId,
                 'url' => $topicId > 0 ? (rtrim(KONVO_BASE_URL, '/') . '/t/' . $topicId) : '',
                 'recipient_field' => $recipientField,
+                'sender' => $sender,
             );
         }
         $lastError = $err !== '' ? $err : ('Discourse returned ' . $status . ' ' . substr((string)$body, 0, 200));
@@ -377,6 +388,21 @@ if (KONVO_DISCOURSE_API_KEY === '') {
 
 $dryRun = isset($_GET['dry_run']) && (string)$_GET['dry_run'] === '1';
 $hours = isset($_GET['hours']) ? max(1, min(168, (int)$_GET['hours'])) : 0;
+if (!$dryRun && is_file(__DIR__ . '/konvo_engagement_lib.php')) {
+    try {
+        require_once __DIR__ . '/konvo_engagement_lib.php';
+        if (function_exists('konvo_eng_daily_tick')) {
+            // Daily engagement tick (metrics, experiments, scorecard PM) after the digest is sent.
+            register_shutdown_function(static function (): void {
+                try {
+                    konvo_eng_daily_tick(array('source' => 'digest', 'background' => true));
+                } catch (\Throwable $e) {
+                }
+            });
+        }
+    } catch (\Throwable $e) {
+    }
+}
 
 $state = digest_load_state();
 $lastRun = (int)($state['last_run_ts'] ?? 0);
@@ -441,6 +467,7 @@ digest_out($send['ok'] ? 200 : 500, array(
     'sent' => (bool)$send['ok'],
     'error' => (string)($send['error'] ?? ''),
     'pm_to' => KONVO_DIGEST_PM_TO,
+    'pm_from' => (string)($send['sender'] ?? ''),
     'pm_url' => (string)($send['url'] ?? ''),
     'title' => $digest['title'],
     'item_count' => count($items),
