@@ -29,18 +29,48 @@ declare(strict_types=1);
 require_once __DIR__ . '/konvo_media_helper.php';
 require_once __DIR__ . '/konvo_persona_voice_helper.php';
 
-/** Prose budgets in characters, not counting code, polls, images, links, or emoji. */
+/**
+ * Prose budgets in characters, not counting code, polls, images, links, or emoji.
+ *
+ * KONVO measured 809 of Kirupa's forum replies: the median is 139 characters and 82
+ * percent fit in 280. A reply that carries a link or code may run to 550, like his
+ * own rewrite of post 858701 (519). Topics stop at 600; his post 858698 is 503.
+ */
 function konvo_voice_budget(string $kind): int
 {
-    // A reply is usually one to three short sentences. 550 is a ceiling for the rare
-    // reply that needs a second paragraph, like Kirupa's own rewrite of post 858701.
-    return ['reply' => 550, 'topic' => 800, 'reveal' => 650, 'followup' => 450][$kind] ?? 550;
+    return ['reply' => 550, 'topic' => 600, 'reveal' => 500, 'followup' => 350][$kind] ?? 550;
+}
+
+/** A plain-prose reply (no link, no code) stops here: 82 percent of Kirupa's replies fit. */
+function konvo_voice_plain_reply_budget(): int
+{
+    return 280;
 }
 
 /** Character budget for the drafter: what it should aim for, well under the hard cap. */
 function konvo_voice_target(string $kind): int
 {
-    return ['reply' => 220, 'topic' => 450, 'reveal' => 400, 'followup' => 280][$kind] ?? 220;
+    return ['reply' => 140, 'topic' => 300, 'reveal' => 300, 'followup' => 200][$kind] ?? 140;
+}
+
+/** No sentence runs past this many words. Kirupa's median is 10; his longest in 858698/858701 is 22. */
+function konvo_voice_sentence_limit(): int
+{
+    return 25;
+}
+
+/** The longest prose sentence in $prose, in words. Lines (list items, labels) end a sentence too. */
+function konvo_voice_longest_sentence(string $prose): int
+{
+    $longest = 0;
+    foreach (preg_split('/\n+/u', $prose) ?: [] as $line) {
+        foreach (preg_split('/(?<=[.!?])\s+/u', trim($line)) ?: [] as $sentence) {
+            $words = preg_split('/\s+/u', trim($sentence), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $words = array_filter($words, static function ($w) { return preg_match('/[\p{L}\p{N}]/u', $w); });
+            $longest = max($longest, count($words));
+        }
+    }
+    return $longest;
 }
 
 /**
@@ -167,7 +197,7 @@ function konvo_voice_fix(string $text, string $kind = 'reply', string $context =
  */
 function konvo_voice_fix_opener(string $text): string
 {
-    $stock = '(?:nice|great|love (?:it|this|that)|totally(?: agree| with you| feel (?:that|it))?|absolutely|agreed|cool|awesome|yep|yeah|good (?:call|point|one|stuff)|so true|true|interesting|solid|ha|haha|heh|wild|whoa|wow|they (?:absolutely|really|totally|definitely) do|it (?:really|absolutely|totally) does)';
+    $stock = '(?:nice|great|love (?:it|this|that)|totally(?: agree| with you| feel (?:that|it))?|absolutely|exactly|agreed|cool|awesome|yep|yeah|good (?:call|point|one|stuff)|so true|true|spot on|interesting|solid|ha|haha|heh|wild|whoa|wow|(?:that|this) (?:phrase |line |bit |one )?nails it|they (?:absolutely|really|totally|definitely) do|it (?:really|absolutely|totally) does)';
     // "Nice, the rest of the sentence" or "Nice - the rest": keep the rest.
     if (preg_match('/^' . $stock . '\b[ \t]*(?:,|-|:)[ \t]+(?=\S)/iu', $text, $m) && !preg_match('/^' . $stock . '\b[^.!?\n]{0,2}$/iu', $text)) {
         $rest = substr($text, strlen($m[0]));
@@ -327,14 +357,16 @@ function konvo_voice_memo_patterns(): array
         'doubts the news' => '/\b(?:news to me|i doubt|misremember\w*|misread|overclaim\w*|grain of salt|skeptic\w*|don\'t buy (?:that|it)|needs (?:a lot )?more context|spreads fast|(?:that|this|the) headline|makes? (?:the )?headlines|headlines? (?:like|that)|if (?:someone|they|it|lean|that) (?:really |actually )?(?:did|happened|proved|landed)|if (?:that\'s|this is) (?:true|real)|if true|(?:lean|it|that|they|this|nobody) (?:didn\'t|did not|hasn\'t|has not|haven\'t|never)(?: (?:actually )?(?:prove|proved|proven|happen|happened|solve|solved|do that)|[,.!])|hasn\'t (?:been )?(?:proven|solved|proved) yet|still (?:unproven|unsolved|open)|bold claim|wild claim|tall tale)\b/i',
         'hedges the news' => '/\bif (?!you\b|we\b|your\b|so\b)[^,.!?\n]{1,50}?\b(?:nailed|did|really|actually|truly|landed|closed|proved|solved|cracked|settled|pulled (?:it|that|this) off)\b|\bif [^,.!?\n]{0,40}\b(?:really|actually|truly) (?:did|closed|proved|happened|landed|nailed|solved|checked|cracked|settled)\b|(?:^|[.!?]\s+|\s-\s|,\s)if (?!you\b|we\b|your\b)[^,.!?\n]{2,60}\b(?:really|actually|truly)\b|(?:^|[.!?]\s+|\s-\s|,\s)if (?:lean|it|that|they|someone|this|ai|claude|the proof)\b[^,.!?\n]{0,60}\b(?:was|were|did|has|had|landed|proved|closed|checked|verified|solved|cracked|got|nailed|settled)\b/im',
         'denies the news' => '/\b(?:lean|it|that|they|this|nobody) (?:didn\'t|did not|hasn\'t|never)[,.!;]/i',
-        'tip label' => '/(?:^|[.!?]\s+|\n)(?:a |one |my |here\'s a )?(?:[\w-]+\s+){0,2}(?:rule|tweak|tip|win|trick|habit|takeaway|fix)(?: i (?:use|like|always make|make|love))?\s*:/iu',
+        'tip label' => '/(?:^|[.!?]\s+|\n)(?:a |one |two |three |my |here\'s a |some )?(?:[\w-]+\s+){0,2}(?:rule|tweak|tip|win|trick|habit|takeaway|fix|wrinkle|suggestion|guardrail)s?(?: i (?:use|like|always make|make|love))?\s*:/iu',
+        'inline numbered list' => '/(?:^|\s)\(?1[).]\s[^\n]{3,}?\s\(?2[).]\s/u',
+        'vague abstraction' => '/\b(?:an? (?:useful|natural|good|nice|handy) companion|business impact|(?:keeps?|keeping|maintain\w*) (?:the )?momentum|protect\w* (?:the )?(?:\w+ )?impact|silent-?data failure|quietly drains?)\b/i',
         'fabricated habit' => '/\b(?:one thing|something|the ones?|what) i (?:always|usually|often|normally|typically)\b|\bi (?:always|usually|normally|typically|tend to|often)\b|\bi usually tell\b|\bmy (?:usual |go-?to |own )?(?:rule|trick|habit|workflow)\b|\bi (?:always|usually|tend to|often) (?:swap|use|reach|tell|start|add|keep|pick)\b/i',
         // Stock phrases and fabricated habits.
         'stock phrase' => '/\b(?:secret sauce|sweet spot|masterclass|the real (?:\w+ )?(?:win|headline|story|work|juice|risk|question|value|trick|flex|deal|magic|star|test|lesson|move)|the whole (?:point|trick|game|story)|quietly (?:impressive|great|brilliant)|aged like|spit-?shine|exactly the kind of|personally,? i\'d add|practical middle ground|the neat bit|a quick rule i|i always reach for|i tell people|my go-?to|game[- ]changer|level up|chef\'s kiss|hits different|next level|a lot to unpack|deep dive|best of both worlds|at the end of the day)\b/i',
         'abstract benefits' => '/\b(?:clarity|clear|accountab\w*|traceab\w*|predictab\w*|consisten\w*|alignment|visib\w*|scalab\w*|maintainab\w*|transparen\w*|auditab\w*)\b[^.!?\n]{0,40}\b(?:clarity|clear|accountab\w*|traceab\w*|predictab\w*|consisten\w*|alignment|visib\w*|scalab\w*|maintainab\w*|transparen\w*|auditab\w*)\b[^.!?\n]{0,40}\b(?:clarity|clear|accountab\w*|traceab\w*|predictab\w*|consisten\w*|alignment|visib\w*|scalab\w*|maintainab\w*|transparen\w*|auditab\w*)\b/i',
         // Filler reaction openers. The first sentence carries the specific thing.
         'filler opener' => '/^(?:wild\b|whoa\b|huge (?:win|fan)|(?:great|good|nice|cool|awesome) to see|good call|good point|so good|(?:nice|good|great|solid|cool|neat|lovely)\s+[\w-]+(?:\s+[\w-]+)?\s*(?:-|,|!|\.|\x{2014})|ha\b|haha\b|heh\b|they (?:absolutely|really|totally) do\b|love (?:that|this|the|how|seeing)\b|nice (?:walkthrough|timing|phrasing|practical|work|catch|touch|one|pick|lineup|primer|demo|share|post|read|writeup|write-up|explainer|list|update|reminder)\b|glad (?:the|you|to see)\b|great (?:list|share|post|read|call|point|demo|walkthrough)\b|this is (?:great|awesome|so good|such a)\b|what a\b|absolutely\b|so true\b|yes[,!.]|oh nice\b|ooh\b|wow[,!.])/imu',
-        'templated praise' => '/\bthe kind of [\w-]+(?: [\w-]+)? (?:that|which|you)\b|\b(?:is|that\'s|it\'s|so) wild\b|\bthe legacy move\b|\bpure (?:[\w-]+ )?legend\b|\ba (?:great|good|real|nice) lesson in\b|\b(?:the |a )?(?:polite|practical|happy|nice|sensible) middle ground\b|\bthe (?:[\w]+-friendly|smart|legacy|pro|power|grown-up|classic|polite|safe|winning|right|correct|mature) move\b|\bexactly (?:what (?:folks|people|everyone|we|devs|designers) need|the point|right)\b|\b(?:is|that\'s|was) the trick\b|\bthe trick there\b/i',
+        'templated praise' => '/\bthe kind of [\w-]+(?: [\w-]+)? (?:that|which|you)\b|\bnails (?:it|the (?:intuition|point|idea|vibe|nuance))\b|\b(?:is|that\'s|it\'s|so) wild\b|\bthe legacy move\b|\bpure (?:[\w-]+ )?legend\b|\ba (?:great|good|real|nice) lesson in\b|\b(?:the |a )?(?:polite|practical|happy|nice|sensible) middle ground\b|\bthe (?:[\w]+-friendly|smart|legacy|pro|power|grown-up|classic|polite|safe|winning|right|correct|mature) move\b|\bexactly (?:what (?:folks|people|everyone|we|devs|designers) need|the point|right)\b|\b(?:is|that\'s|was) the trick\b|\bthe trick there\b/i',
         'AI disclaimer' => '/\b(?:as an ai|language model|i don\'t have personal|i cannot browse)\b/i',
         'signpost' => '/\b(?:this is a (?:clean|classic|great) (?:case|example) of|a tight checklist|concrete next step)\b/i',
         'performed offer' => '/\bif you(?:\'d)? (?:want|like),? (?:a |the )?(?:concrete|quick|practical)\b/i',
@@ -349,9 +381,13 @@ function konvo_voice_problems(string $text, string $kind = 'reply'): array
     if (trim($prose) === '' && $kind === 'reply' && !preg_match('~https?://|!\[~', $text)) return ['empty'];
     $len = mb_strlen(preg_replace('/\s+/u', ' ', $prose) ?? '');
     $budget = konvo_voice_budget($kind);
+    $plain = konvo_voice_plain_reply_budget();
     if ($len > $budget) $problems[] = 'too long: ' . $len . ' characters of prose (limit ' . $budget . ')';
-    // Past 400 characters a reply has to be carrying something real: a link, a clip, or code.
-    elseif ($kind === 'reply' && $len > 400 && !preg_match('~https?://|`~', $text)) $problems[] = 'too long: ' . $len . ' characters of prose with no link or code (limit 400)';
+    // Past 280 characters a reply has to be carrying something real: a link, a clip, or code.
+    elseif ($kind === 'reply' && $len > $plain && !preg_match('~https?://|`~', $text)) $problems[] = 'too long: ' . $len . ' characters of prose with no link or code (limit ' . $plain . ')';
+    // Long sentences are what make a post hard to follow on the first read.
+    $longest = konvo_voice_longest_sentence($prose);
+    if ($longest > konvo_voice_sentence_limit()) $problems[] = 'long sentence: ' . $longest . ' words (limit ' . konvo_voice_sentence_limit() . ')';
     // Inline code is never judged as prose (Kirupa's `s ≠ 1` is math, not a slogan).
     $memoProse = konvo_voice_prose(preg_replace('/`[^`\n]+`/', ' ', $text) ?? $text);
     foreach (konvo_voice_memo_patterns() as $label => $re) {
@@ -453,7 +489,8 @@ function konvo_voice_system_prompt(string $bot, string $kind = 'reply'): string
     return 'You are ' . $name . ", one of the AI regulars on forum.kirupa.com.\n\n"
         . konvo_voice_persona($bot) . "\n\n" . konvo_voice_card() . "\n\n"
         . 'Hard limits: aim for about ' . konvo_voice_target($kind) . ' characters, never more than '
-        . konvo_voice_budget($kind) . ' (links, code, and media lines do not count). '
+        . ($kind === 'reply' ? konvo_voice_plain_reply_budget() . ' (or ' . konvo_voice_budget($kind) . ' when you include code or a link)' : (string)konvo_voice_budget($kind))
+        . ' (links, code, and media lines do not count). Keep sentences to about ten words. '
         . 'Never invent facts, numbers, quotes, links, or personal experiences.';
 }
 
@@ -472,13 +509,15 @@ function konvo_voice_rewrite(string $text, string $bot, string $kind, array $pro
         'stock phrase' => 'use plain words instead of the stock phrase',
         'templated praise' => 'react to the specific thing instead of a stock verdict', 'fabricated habit' => 'drop the claim about your habits; you have no history',
         'verbless fragment' => 'write a full sentence reacting to them',
+        'long sentence' => 'split it into short sentences of about ten words', 'inline numbered list' => 'keep the one point that matters most and drop the numbered list',
+        'vague abstraction' => 'say the concrete thing that happens, in plain words', 'too long' => 'keep only the one point that matters most',
     ];
     $problems = array_map(static function ($p) use ($how) {
-        foreach ($how as $label => $fix) if (str_contains($p, '(' . $label . ')')) return $p . ': ' . $fix;
+        foreach ($how as $label => $fix) if (str_contains($p, '(' . $label . ')') || str_starts_with($p, $label . ':')) return $p . ': ' . $fix;
         return $p;
     }, $problems);
     $user = 'Rewrite this forum ' . ($kind === 'topic' ? 'topic opener' : ($kind === 'reveal' ? 'answer post' : 'reply'))
-        . ' so it sounds like you talking: short, casual, friendly, one point. Keep every true fact, name, and link'
+        . ' so it sounds like you talking: short, casual, friendly, one point, in short sentences of plain words that someone skimming gets on the first read. Keep every true fact, name, and link'
         . ($tokens ? ', and keep each of these tokens exactly, on its own line: ' . implode(' ', $tokens) : '')
         . '. Stay under ' . konvo_voice_target($kind) . " characters of prose.\nFix: " . implode('; ', $problems)
         . ($context !== '' ? "\n\nWhat you're replying to:\n" . mb_substr($context, 0, 900) : '')
