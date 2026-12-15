@@ -190,26 +190,39 @@ function konvo_media_generic_words(): array
         'css', 'html', 'web', 'article', 'tutorial', 'tutorials', 'using', 'people', 'thing', 'things', 'way', 'still', 'make',
         'work', 'working', 'good', 'great', 'first', 'like', 'just', 'really', 'show', 'post', 'thread', 'thought', 'thoughts',
         'new', 'old', 'day', 'days', 'lot', 'need', 'want', 'know', 'think', 'see', 'look', 'use', 'get', 'got', 'one',
-        'two', 'three', 'right', 'back', 'even', 'much', 'many', 'every', 'something', 'anything', 'build', 'built']);
+        'two', 'three', 'right', 'back', 'even', 'much', 'many', 'every', 'something', 'anything', 'build', 'built',
+        // Everyday verbs and fillers: "let" and "talk" matched "Let's Talk About Web3" to ChatGPT driving a Mac (t/684541).
+        'let', 'talk', 'talking', 'say', 'said', 'keep', 'feel', 'try', 'help', 'take', 'give', 'going', 'come', 'put',
+        'find', 'sure', 'maybe', 'better', 'actually', 'part', 'kind', 'start', 'around', 'done', 'made', 'someone',
+        'always', 'never', 'would', 'could', 'should', 'does', 'way', 'stop', 'easy', 'easily', 'learn', 'quick']);
 }
 
 /**
  * How well a media item's own words match a thread: the distinct specific words they
- * share, and how many of those sit in the title or latest post. Generic forum words
- * ("kirupa", "years", "time", "code") never count; they matched U2 to a Konami video.
+ * share, how many of those sit in the title or latest post, and how many are anchors
+ * (words from the topic title, or names). Generic forum words ("kirupa", "years", "time",
+ * "code") never count; they matched U2 to a Konami video.
  */
-function konvo_media_match(array $itemWords, array $focus, array $rest): array
+function konvo_media_match(array $itemWords, array $focus, array $rest, array $anchors = []): array
 {
     $generic = konvo_media_generic_words();
     $item = array_flip(array_map('strtolower', $itemWords));
     $hits = [];
     $focusHits = 0;
+    $anchorHits = 0;
     foreach (array_unique(array_merge($focus, $rest)) as $w) {
         if (isset($generic[$w]) || !isset($item[$w]) || (mb_strlen($w) < 3 && !preg_match('/\d/', $w))) continue;
         $hits[$w] = true;
         if (in_array($w, $focus, true)) $focusHits++;
+        if (isset($anchors[$w])) $anchorHits++;
     }
-    return ['hits' => count($hits), 'focus' => $focusHits];
+    return ['hits' => count($hits), 'focus' => $focusHits, 'anchor' => $anchorHits];
+}
+
+/** A media item fits when it shares two specific words with the thread, one from the latest turn and one an anchor. */
+function konvo_media_fits(array $m): bool
+{
+    return $m['hits'] >= 2 && $m['focus'] >= 1 && $m['anchor'] >= 1;
 }
 
 /**
@@ -228,18 +241,20 @@ function konvo_media_candidates(array $topic, string $bot, int $seed = 0, int $l
     $rest = array_values(array_diff(konvo_media_words($opening), $focus));
     $already = $title . "\n" . $opening . "\n" . $latest;
     foreach ($posts as $p) $already .= "\n" . (string)($p['raw'] ?? $p['cooked'] ?? '');
+    // Something the thread is actually about has to match: a word of the topic title, or a name.
+    $anchors = array_flip(konvo_media_words($title)) + konvo_media_names($title . "\n" . $opening . "\n" . $latest);
     $out = [];
     $index = konvo_media_index();
     foreach ($index['xkcd'] as $x) {
         if (str_contains($already, 'xkcd.com/' . (int)$x['num'])) continue;
-        $m = konvo_media_match(array_merge($x['tags'], konvo_media_words($x['title'])), $focus, $rest);
-        if ($m['hits'] >= 2 && $m['focus'] >= 1) $out[] = ['score' => $m['hits'] + $m['focus'], 'id' => 'xkcd:' . (int)$x['num'], 'kind' => 'xkcd', 'url' => $x['url'],
+        $m = konvo_media_match(array_merge($x['tags'], konvo_media_words($x['title'])), $focus, $rest, $anchors);
+        if (konvo_media_fits($m)) $out[] = ['score' => $m['hits'] + $m['focus'], 'id' => 'xkcd:' . (int)$x['num'], 'kind' => 'xkcd', 'url' => $x['url'],
             'title' => 'xkcd ' . (int)$x['num'] . ': ' . $x['title'], 'note' => $x['alt']];
     }
     foreach ($index['videos'] as $v) {
         if (str_contains($already, (string)$v['id'])) continue;
-        $m = konvo_media_match(konvo_media_words($v['title']), $focus, $rest);
-        if ($m['hits'] >= 2 && $m['focus'] >= 1) $out[] = ['score' => $m['hits'] + $m['focus'], 'id' => 'video:' . $v['id'], 'kind' => 'video', 'url' => $v['url'],
+        $m = konvo_media_match(konvo_media_words($v['title']), $focus, $rest, $anchors);
+        if (konvo_media_fits($m)) $out[] = ['score' => $m['hits'] + $m['focus'], 'id' => 'video:' . $v['id'], 'kind' => 'video', 'url' => $v['url'],
             'title' => 'KIRUPA video: ' . $v['title'], 'note' => 'From the kirupa.com article "' . $v['article_title'] . '"'];
     }
     if (function_exists('kirupa_find_relevant_article_scored_excluding') && function_exists('kirupa_is_technical_text')
@@ -250,8 +265,11 @@ function konvo_media_candidates(array $topic, string $bot, int $seed = 0, int $l
             $article = null;
         }
         // llms.txt also lists the AI-readable .md twins; people get the real page.
+        // The article finder matches substrings ("way" found "One-Way and Two-Way Doors" for iPhone testing,
+        // t/684529), so its pick has to pass the same two-specific-words rule as a clip.
         if (is_array($article) && !empty($article['url']) && preg_match('~^https://www\.kirupa\.com/[^?#]+\.html?$~i', (string)$article['url'])
-            && !preg_match('~/ai/[^/]+\.\w+$~', (string)$article['url'])) {
+            && !preg_match('~/ai/[^/]+\.\w+$~', (string)$article['url'])
+            && konvo_media_clip_relevant((string)($article['title'] ?? ''), $title . "\n" . $latest)) {
             $out[] = ['score' => 3, 'id' => 'article:1', 'kind' => 'article', 'url' => (string)$article['url'],
                 'title' => 'kirupa.com tutorial: ' . (string)($article['title'] ?? ''), 'note' => 'One of the site\'s own articles'];
         }
@@ -437,6 +455,28 @@ function konvo_media_url_relevant(string $url, string $context, string $knownTit
         $knownTitle = $check['title'] . ' ' . $check['author'];
     }
     return konvo_media_clip_relevant($knownTitle, $context);
+}
+
+/**
+ * Whether the post's own words say what the attached item is, so nobody gets a bare link
+ * with no reason attached (t/684541: a Web3 video under a line about live screen access).
+ * The prose has to share a specific word with the item's title; a comic may also just be
+ * called an xkcd or a comic, since its title is often a joke. Memes carry their own text.
+ */
+function konvo_media_introduced(string $prose, string $title, string $url): bool
+{
+    $url = trim($url);
+    if ($url === '' || str_starts_with($url, '![')) return true;
+    $prose = preg_replace('~<?https?://\S+>?|!\[[^\]\n]*\]\([^)\n]*\)~u', ' ', $prose) ?? $prose;
+    if (preg_match('~^https?://(?:www\.)?xkcd\.com/~i', $url) && preg_match('/\b(?:xkcd|comic|strip)\b/i', $prose)) return true;
+    $title = preg_replace('/^(?:KIRUPA video|kirupa\.com tutorial|xkcd \d+)\s*:\s*/i', '', trim($title)) ?? $title;
+    if ($title === '') return false;
+    $generic = konvo_media_generic_words();
+    $said = array_flip(konvo_media_words($prose));
+    foreach (konvo_media_words($title) as $w) {
+        if (isset($said[$w]) && !isset($generic[$w]) && (mb_strlen($w) >= 3 || preg_match('/\d/', $w))) return true;
+    }
+    return false;
 }
 
 /**

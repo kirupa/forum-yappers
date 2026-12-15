@@ -265,7 +265,7 @@ function konvo_community_media_led(string $bot, array $last, array $topic): bool
 function konvo_community_media_led_prompt(array $last, array $media): string
 {
     return "This turn, lead with media. Write one short line (under 120 characters) reacting to "
-        . (string)($last['username'] ?? 'them') . ", then put one item on its own line: "
+        . (string)($last['username'] ?? 'them') . " that says what you're sharing and why it fits, then put one item on its own line: "
         . ($media ? "one of the media ids above (MEDIA: id), or " : '')
         . "a famous video named as SEARCH: (who, what, year), or an xkcd comic you're sure fits (https://xkcd.com/NUMBER/)"
         . (array_filter($media, static function ($c) { return $c['kind'] === 'meme'; }) ? ", or a meme (MEME:)" : '')
@@ -478,13 +478,8 @@ function konvo_community_draft(array $topic, string $bot, bool $allowTopic = fal
     if ($mediaLine === '' && !$hasMedia && trim((string)($draft['search'] ?? '')) !== '') {
         $mediaLine = konvo_media_youtube_search((string)$draft['search'], (string)($topic['title'] ?? '') . "\n" . konvo_community_post_text($last));
     }
-    if ($mediaLine === '' && !$hasMedia && $mediaLed && !array_filter($media, static function ($c) { return $c['kind'] !== 'meme'; })) {
-        // Nothing in the index fits: look up a video about what the person said (their news,
-        // their band, their game), and attach it only if its title matches the thread.
-        $said = trim(preg_replace('~https?://\S+|:[a-z0-9_]+:~i', ' ', konvo_community_post_text($last)) ?? '');
-        $query = mb_strlen($said) >= 8 && mb_strlen($said) <= 160 && !konvo_community_is_bot((string)$last['username']) ? $said : (string)($topic['title'] ?? '');
-        $mediaLine = konvo_media_youtube_search($query, (string)($topic['title'] ?? '') . "\n" . konvo_community_post_text($last));
-    }
+    // There's no blind search of the person's own words: it found an HR channel's onboarding
+    // video (t/684493) and a fan "#python quiz" (t/684513) that no reply had a reason to share.
     // Every video, whichever path found it, passes the same clip rule against the thread.
     $clipContext = (string)($topic['title'] ?? '') . "\n" . ($context ? (string)reset($context)['text'] : '') . "\n" . konvo_community_post_text($last);
     $titleOf = static function (string $url) use ($media): string {
@@ -499,7 +494,25 @@ function konvo_community_draft(array $topic, string $bot, bool $allowTopic = fal
         }
     }
     if ($mediaLine !== '' && !$hasMedia && !str_contains($raw, $mediaLine)) {
-        $raw = konvo_voice_fix(rtrim($raw) . "\n\n" . $mediaLine, $voiceKind, $voiceContext);
+        $withMedia = rtrim($raw) . "\n\n" . $mediaLine;
+        $itemTitle = $titleOf($mediaLine);
+        if ($itemTitle === '' && !str_starts_with($mediaLine, '![') && function_exists('konvo_verify_link')) {
+            $check = konvo_verify_link($mediaLine);
+            $itemTitle = !empty($check['ok']) ? (string)$check['title'] : '';
+        }
+        if (!konvo_media_introduced($raw, $itemTitle, $mediaLine)) {
+            // A link nobody explains reads as random. One rewrite says what it is and why it
+            // fits; if that doesn't land, the reply goes out without the link.
+            $what = preg_match('~xkcd\.com~i', $mediaLine) ? 'xkcd comic' : (preg_match('~youtu~i', $mediaLine) ? 'video' : 'article');
+            $label = preg_replace('/^(?:KIRUPA video|kirupa\.com tutorial|xkcd \d+)\s*:\s*/i', '', $itemTitle) ?? $itemTitle;
+            $retry = $itemTitle === '' ? '' : konvo_voice_rewrite($withMedia, $bot, $voiceKind,
+                ['unexplained link: in a few plain words, say what the linked ' . $what . ' "' . $label . '" shows and why it fits, right before it'], $voiceContext);
+            $retry = $retry === '' ? '' : konvo_voice_fix($retry, $voiceKind, $voiceContext);
+            $withMedia = $retry !== '' && str_contains($retry, $mediaLine) && konvo_media_introduced($retry, $itemTitle, $mediaLine)
+                && !konvo_voice_problems($retry, $voiceKind) ? $retry : '';
+            if ($withMedia === '') konvo_runtime_event(['action' => 'media_dropped', 'topic_id' => (int)$topic['id'], 'url' => $mediaLine, 'reason' => 'not_introduced']);
+        }
+        if ($withMedia !== '') $raw = konvo_voice_fix($withMedia, $voiceKind, $voiceContext);
     }
     $raw = konvo_community_tidy_media($raw, $context, $topic);
     if (preg_match('/^[ \t]*(<?https?:\/\/\S+>?|!\[[^\]\n]*\]\([^)\n]*\))[ \t]*$/m', $raw, $attached)) $draft['media_attached'] = trim($attached[1]);
